@@ -8,6 +8,11 @@
 # against the headers and libraries of Hokku's install, so there is nothing
 # to fetch, and into Hokku's add-ons folder in the home folder.
 #
+# On VitruvianOS (V\OS), a BeOS-like OS based on Linux, app_server is
+# Haiku's: they are built as on Haiku, against the headers vos-dev installs
+# and app_server's own, fetched from VitruvianOS/Vitruvian at the commit the
+# vos package was built from (its version: 0.6.3+git138.d59b756).
+#
 # A decorator runs inside app_server and uses its private classes, so it
 # must be compiled against the headers of the exact system build it runs
 # on and linked against that system's app_server. A control look subclasses
@@ -123,7 +128,14 @@ control_look:FlatControlLook:control_looks/FlatControlLook:src/third_party/haiku
 # Hokku: the compiler, Hokku's install, and what to build with
 
 hokku=false
-[ "$(uname -s)" = Haiku ] || hokku=true
+vos=false
+if [ -f /system/develop/headers/os/BeBuild.h ] && [ "$(uname -s)" != Haiku ]; then
+	vos=true
+elif [ "$(uname -s)" != Haiku ]; then
+	hokku=true
+fi
+appServerPath=/boot/system/servers/app_server
+libbePath=/boot/system/lib/libbe.so
 develFolder=""
 develFlags=""
 develLink=""
@@ -173,6 +185,105 @@ if $hokku; then
 		reload=true; }
 fi
 
+# V\OS: the system's version, app_server's headers, and what to build with
+if $vos; then
+	{ $fetch_only || [ -n "$forced_revision" ]; } \
+		&& fail "--fetch-only and --revision are for Haiku and Renku"
+	say 2 "Finding the system's version"
+	revision=$(dpkg-query -W -f='${Version}' vos 2>/dev/null | sed 's/-[^-]*$//')
+	[ -n "$revision" ] || fail "no vos package"
+	echo "System: VitruvianOS $revision"
+	# a build from git names its commit (0.6.3+git138.d59b756); a release
+	# without one is its tag
+	commit=$(echo "$revision" | sed -n 's/.*+git[0-9]*\.\([0-9a-f]\{7,\}\).*/\1/p')
+
+	say 6 "Checking for the compiler"
+	missing=""
+	command -v g++ >/dev/null 2>&1 || missing="$missing g++"
+	command -v rc >/dev/null 2>&1 && command -v xres >/dev/null 2>&1 \
+		&& [ -f /system/develop/headers/private/interface/HaikuControlLook.h ] \
+		&& [ "$(dpkg-query -W -f='${Version}' vos-dev 2>/dev/null | sed 's/-[^-]*$//')" \
+			= "$revision" ] \
+		|| missing="$missing vos-dev"
+	[ -f "$cache/headers/vos-$revision/.complete" ] \
+		|| command -v git >/dev/null 2>&1 || missing="$missing git"
+	if [ -n "$missing" ]; then
+		# apt needs the administrator: --install-tools can't
+		echo "NEED_TOOLS$missing"
+		echo "ERROR not installed:$missing"
+		exit 3
+	fi
+	g++ --version | head -1
+
+	target=$cache/headers/vos-$revision
+	if [ -f "$target/.complete" ]; then
+		echo "Using the headers fetched before, in $target"
+	else
+		say 12 "Fetching app_server's headers for $revision"
+		work=$(mktemp -d "${TMPDIR:-/tmp}/themes-headers.XXXXXX") \
+			|| fail "no temporary folder"
+		repo=https://github.com/VitruvianOS/Vitruvian.git
+		git init -q "$work" && git -C "$work" remote add origin "$repo" \
+			|| fail "git doesn't work"
+		if [ -n "$commit" ]; then
+			# the branches' commits only, no files, to find the short one
+			git -C "$work" fetch -q --filter=tree:0 origin \
+				'+refs/heads/*:refs/remotes/origin/*' 2>&1
+			full=$(git -C "$work" rev-parse -q --verify "$commit^{commit}")
+		else
+			git -C "$work" fetch -q --depth=1 --filter=tree:0 origin \
+				"refs/tags/$revision" 2>&1
+			full=$(git -C "$work" rev-parse -q --verify "FETCH_HEAD^{commit}")
+		fi
+		[ -n "$full" ] || { rm -rf "$work"; \
+			fail "couldn't find $revision in $repo (is the network up?)"; }
+		echo "$revision is commit $(echo "$full" | cut -c1-10)"
+		say 22 "Fetching the headers"
+		git -C "$work" fetch -q --depth=1 --filter=blob:none origin "$full" 2>&1
+		paths=$(git -C "$work" ls-tree -r --name-only "$full" -- src/servers/app \
+			| grep -E '\.(h|hpp)$')
+		[ -n "$paths" ] || { rm -rf "$work"; fail "no app_server headers at $full"; }
+		rm -rf "$target"
+		# shellcheck disable=SC2086
+		git -C "$work" -c advice.detachedHead=false checkout -q "$full" -- $paths \
+			&& mkdir -p "$target" \
+			&& (cd "$work" && tar cf - $paths) | tar xf - -C "$target" \
+			&& echo "$revision" > "$target/REVISION" \
+			&& touch "$target/.complete" \
+			|| { rm -rf "$work" "$target"; fail "couldn't fetch the headers"; }
+		rm -rf "$work"
+	fi
+	echo "Headers: $target"
+
+	app=$target/src/servers/app
+	vosHeaders=/system/develop/headers
+	private=$vosHeaders/private
+	freetype=/usr/include/freetype2
+	[ -f "$freetype/ft2build.h" ] || freetype=$source/build-headers/freetype2
+	develFlags="$(pkg-config --cflags vos 2>/dev/null)"
+	[ -n "$develFlags" ] || develFlags="-I/usr/include/vos -I/usr/include/vos/os \
+		-include LinuxBuildCompatibility.h"
+	flags="-O2 -Wall -Wno-multichar -fPIC -std=gnu++17
+		-iquote $app -iquote $app/stackandtile -iquote $app/decorator
+		-iquote $app/drawing -iquote $app/drawing/Painter -iquote $app/font
+		-I$private -I$private/app -I$private/shared -I$private/interface
+		-I$private/graphics -I$private/kernel -I$private/system
+		-I$vosHeaders/libs/agg -I$freetype"
+	lookKit=$source/controllook-kit
+	[ -d "$lookKit" ] || lookKit=$source/src/controllook-kit
+	lookFlags="-O2 -Wall -Wno-multichar -Wno-unused-variable -fPIC
+		-std=gnu++17 -I$private -I$private/interface -I$private/shared
+		-I$lookKit"
+	# app_server's own symbols are left for it to resolve as it loads them
+	decorLink="-lbe -lroot"
+	lookLink="-Wl,--no-undefined -lbe -lroot"
+	systemAddons=/system/add-ons
+	appServerPath=/system/servers/app_server
+	libbePath=/system/lib/libbe.so
+	# V\OS has no non-packaged add-ons folder
+	[ -n "$dest" ] || { dest=$(finddir B_USER_ADDONS_DIRECTORY); reload=true; }
+fi
+
 # Resources go in the add-on: as an attribute on Haiku, a section on Hokku
 add_resources() {
 	if $hokku; then
@@ -189,7 +300,7 @@ add_resources() {
 }
 
 # Haiku and Renku: steps 1 to 3 find the system's own headers
-if ! $hokku; then
+if ! $hokku && ! $vos; then
 
 # 1. the system's revision
 
@@ -490,6 +601,9 @@ decorLink="-lbe /boot/system/servers/app_server -lstdc++"
 lookLink="-lbe -lstdc++"
 systemAddons=/boot/system/add-ons
 
+fi	# Haiku and Renku
+
+if ! $hokku; then
 # each add-on refuses to load on a system build other than this one (see
 # AddOnGuard.cpp), so that a system update can't take app_server down
 guard=""
@@ -499,17 +613,16 @@ for file in "$source/AddOnGuard.cpp" "$source/src/themes/AddOnGuard.cpp" \
 done
 fingerprint() { stat -L -c '%s %Y' "$1"; }
 if [ -n "$guard" ] && [ -z "$forced_revision" ]; then
-	builtAppServer=$(fingerprint /boot/system/servers/app_server) \
-		|| fail "can't read /boot/system/servers/app_server"
-	builtLibbe=$(fingerprint /boot/system/lib/libbe.so) \
-		|| fail "can't read /boot/system/lib/libbe.so"
+	builtAppServer=$(fingerprint "$appServerPath") \
+		|| fail "can't read $appServerPath"
+	builtLibbe=$(fingerprint "$libbePath") \
+		|| fail "can't read $libbePath"
 else
 	# for another system build there's nothing to compare with
 	guard=""
 	echo "Building the add-ons without the system build check"
 fi
-
-fi	# Haiku and Renku
+fi
 
 build=$(mktemp -d "${TMPDIR:-/tmp}/themes-build.XXXXXX") || fail "no temporary folder"
 
@@ -594,7 +707,11 @@ done
 
 say 92 "Installing"
 app_server_team() {
-	ps | awk '$1 == "/boot/system/servers/app_server" { print $2; exit }'
+	if $vos; then
+		pgrep -x app_server | head -1
+	else
+		ps | awk '$1 == "/boot/system/servers/app_server" { print $2; exit }'
+	fi
 }
 active=$(setdecor -l 2>/dev/null | sed -n 's/^\*\([^ ]*\).*/\1/p')
 names=""

@@ -19,6 +19,8 @@
 
 ifdef COSMOE_ROOT
 include hokku.mk
+else ifneq ($(wildcard /system/develop/headers/os/BeBuild.h),)
+include vos.mk
 else
 
 RENKU_SRC ?= $(HOME)/Projects/renku-src

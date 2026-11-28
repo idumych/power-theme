@@ -368,8 +368,13 @@ same_system_build()
 	FILE* file = fopen(path.Path(), "r");
 	if (file == NULL)
 		return true;
+#ifdef APP_VOS
+	static const char* kFiles[] = { "/system/servers/app_server",
+		"/system/lib/libbe.so" };
+#else
 	static const char* kFiles[] = { "/boot/system/servers/app_server",
 		"/boot/system/lib/libbe.so" };
+#endif
 	bool same = true;
 	for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]) && same; i++) {
 		char line[64];
@@ -395,7 +400,22 @@ static BString
 system_revision()
 {
 	BString revision;
-#ifndef APP_COSMOE
+#ifdef APP_VOS
+	// the vos package's version without Debian's revision, as
+	// build-decorators.sh notes it: 0.6.3+git138.d59b756
+	FILE* query = popen("dpkg-query -W -f='${Version}' vos 2>/dev/null", "r");
+	if (query == NULL)
+		return revision;
+	char line[128];
+	if (fgets(line, sizeof(line), query) != NULL) {
+		revision = trimmed(line);
+		const int32 dash = revision.FindLast('-');
+		if (dash > 0)
+			revision.Truncate(dash);
+	}
+	pclose(query);
+	return revision;
+#elif !defined(APP_COSMOE)
 	BDirectory packages("/boot/system/packages");
 	BStringList names;
 	BEntry entry;
@@ -652,7 +672,11 @@ running_app_server()
 			break;
 		}
 	}
+#ifdef APP_VOS
+	return BString("/system/servers/app_server");
+#else
 	return BString("/boot/system/servers/app_server");
+#endif
 }
 #endif
 
@@ -669,6 +693,22 @@ prebuilt_addons_supported()
 		return supported;
 
 	supported = 0;
+#ifdef APP_VOS
+	// V\OS has no stable interface for them: the package's add-ons are
+	// built for one V\OS build, and only used on it
+	BPath builtFor;
+	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &builtFor) == B_OK
+		&& builtFor.Append("PowerTheme/prebuilt/BUILT_FOR") == B_OK) {
+		FILE* file = fopen(builtFor.Path(), "r");
+		char line[128];
+		if (file != NULL && fgets(line, sizeof(line), file) != NULL
+			&& trimmed(line) == system_revision())
+			supported = PREBUILT_ALL;
+		if (file != NULL)
+			fclose(file);
+	}
+	return supported;
+#endif
 	// app_server looks this up in a decorator add-on when it has the engine
 	if (file_contains(running_app_server().String(), "instantiate_decor_style"))
 		supported |= PREBUILT_DECORATORS;
@@ -1864,6 +1904,11 @@ static const char* kAfterUpdateJob = "powertheme-after-update";
 status_t
 set_after_update_job(const char* program)
 {
+#ifdef APP_VOS
+	// V\OS has no per-user login items: Power Theme says what to do when it
+	// opens after an update instead
+	return B_OK;
+#endif
 	BPath job;
 	status_t status = find_directory(B_USER_SETTINGS_DIRECTORY, &job, true);
 	if (status == B_OK)
@@ -1942,6 +1987,10 @@ save_schedule(const ThemeSchedule& schedule, const char* program)
 	status_t status = save_message(kScheduleName, saved);
 	if (status != B_OK)
 		return status;
+#ifdef APP_VOS
+	// V\OS has no per-user login items: it runs until logout
+	return B_OK;
+#endif
 
 	// what starts it at login: launch_daemon's job on Haiku, the desktop's
 	// autostart folder on Linux
@@ -2550,6 +2599,12 @@ set_photon_shell(bool on, BString& log)
 	}
 
 	BFile(setting.Path(), B_WRITE_ONLY | B_CREATE_FILE);
+#ifdef APP_VOS
+	// janus_session starts a fixed set of programs at login, the Deskbar
+	// among them, and nothing of the user's
+	log << "VitruvianOS doesn't start the desktop shell at login: the Deskbar "
+		"comes back then. Turn the shell on again in Power Theme.\n";
+#else
 	// launch_daemon starts it at login, as a service that it starts again if
 	// it ends, as it does the Deskbar; it stops the Deskbar
 	BFile file(job.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
@@ -2563,6 +2618,7 @@ set_photon_shell(bool on, BString& log)
 		"}\n";
 	if (file.Write(text.String(), text.Length()) != text.Length())
 		log << "Can't save the shell for the next login.\n";
+#endif
 
 	if (be_roster->IsRunning(kShellSignature))
 		return B_OK;

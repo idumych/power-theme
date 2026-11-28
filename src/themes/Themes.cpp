@@ -705,8 +705,14 @@ command_line(int argc, char** argv)
 		}
 		printf("BeOS-style tabs: %s\n", beos_tabs() ? "on" : "off");
 		const uint32 prebuilt = prebuilt_addons_supported();
+#ifdef APP_VOS
+		// the package's, built for this V\OS build
+		printf("window borders: %s\n", (prebuilt & PREBUILT_DECORATORS) != 0
+			? "built once (in the package)" : "built for this system");
+#else
 		printf("window borders: %s\n", (prebuilt & PREBUILT_DECORATORS) != 0
 			? "built once (decorator styles)" : "built for this system");
+#endif
 		printf("controls: %s\n", (prebuilt & PREBUILT_CONTROL_LOOKS) != 0
 			? "built once" : "built for this system");
 		printf("shell: %s\n", !photon_shell() ? "deskbar"

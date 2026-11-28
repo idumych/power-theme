@@ -1,0 +1,31 @@
+#!/bin/sh
+# dpkg drops extended attributes, where VitruvianOS keeps BeOS attributes
+# (signature, flags, version) as user.beos.* xattrs: copy them from the
+# stand-ins in the tarball onto the installed programs. Never copy the
+# stand-ins themselves: they are empty.
+set -e
+
+[ "$1" = configure ] || exit 0
+
+attrs=/usr/share/powertheme/apps_attrs.tar
+if [ -f "$attrs" ] && command -v getfattr >/dev/null 2>&1 \
+		&& command -v setfattr >/dev/null 2>&1; then
+	tmp=$(mktemp -d)
+	if tar --xattrs --xattrs-include='user.*' -xf "$attrs" -C "$tmp"; then
+		for app in PowerTheme PowerShelf; do
+			[ -s "/system/apps/$app" ] || continue
+			# "# file: system/apps/<app>", restored from / onto the program
+			(cd "$tmp" && getfattr --absolute-names -d -m '^user\.beos\.' \
+					-e hex "system/apps/$app") \
+				| (cd / && setfattr --restore=-) || true
+		done
+	fi
+	rm -rf "$tmp"
+fi
+
+if command -v mimeset >/dev/null 2>&1; then
+	for app in PowerTheme PowerShelf; do
+		timeout 20 mimeset -f "/system/apps/$app" >/dev/null 2>&1 || true
+	done
+fi
+exit 0
