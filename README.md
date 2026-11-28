@@ -269,6 +269,39 @@ regardless. To get back to the desktop:
   app_server starts with its own decorator. Back on your desktop, open Power
   Theme and click **Build add-ons…**.
 
+### On VitruvianOS
+
+[VitruvianOS](https://github.com/VitruvianOS/Vitruvian) (V\OS) is a BeOS-like
+OS based on Linux. It runs Haiku's app_server, so Power Theme works there as on
+Haiku. The `.deb` on the [releases page](https://github.com/idumych/power-theme/releases)
+is for V\OS 0.6.3 and later 0.6 builds (amd64):
+
+```sh
+sudo apt install ./powertheme_1.3.4-1_amd64.deb
+```
+
+The window borders and controls come built for V\OS 0.6.3
+(`0.6.3+git138.d59b756`), so themes work at once there. On any other build,
+such as a nightly, they'd take app_server down, so Power Theme doesn't use
+them: open it and click **Build add-ons…**. That fetches app_server's headers
+for your build from VitruvianOS's source on GitHub and builds the add-ons into
+`~/config/add-ons`. It needs g++ and git (`sudo apt install g++ git`).
+
+On V\OS:
+
+- Nothing of the user's starts at login, so the Photon and Leopard shells, the
+  light/dark schedule and the rebuild after a system update last until you log
+  out. After logging in, turn the shell on again in Power Theme.
+- Expose Air Dark shows as not installed: its window borders are a decorator
+  style, built once for Renku OS only.
+- Power Theme's own icon is too large for an ext4 attribute, so the program
+  file doesn't carry it as one (it's still in the program's resources).
+
+To build the package yourself, on V\OS with `vos-dev`, g++, git and
+`libfreetype-dev`: `make`, then `sh packaging/deb/build-deb.sh <icons>`, where
+`<icons>` is the ClassicOS 2000 icon theme that `tools/build-icon-theme.py`
+makes.
+
 ### On Linux, with Hokku
 
 [Hokku](https://github.com/idumych/hokku), the Haiku API on Linux, runs the

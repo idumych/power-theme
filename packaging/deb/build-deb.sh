@@ -14,7 +14,7 @@
 set -eu
 
 icons=${1:?usage: build-deb.sh <icons-dir> [<version>]}
-version=${2:-1.3.3}
+version=${2:-1.3.4}
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 build=$root/build/vos
