@@ -19,7 +19,8 @@
 
 ifdef COSMOE_ROOT
 include hokku.mk
-else ifneq ($(wildcard /system/develop/headers/os/BeBuild.h),)
+# /system is /boot/system on Haiku, so V\OS is told apart by uname too
+else ifneq ($(and $(wildcard /system/develop/headers/os/BeBuild.h),$(filter-out Haiku,$(shell uname -s))),)
 include vos.mk
 else
 
