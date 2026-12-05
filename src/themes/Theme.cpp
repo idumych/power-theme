@@ -1526,7 +1526,8 @@ set_wallpaper(const Theme& theme, BString& log)
 	info.AddString(B_BACKGROUND_IMAGE, image);
 	info.AddInt32(B_BACKGROUND_WORKSPACES, (int32)0xffffffff);
 	info.AddInt32(B_BACKGROUND_MODE, mode);
-	info.AddBool(B_BACKGROUND_ERASE_TEXT, false);
+	// Backgrounds' "Icon label outline": the names stay readable on a picture
+	info.AddBool(B_BACKGROUND_ERASE_TEXT, !image.IsEmpty());
 	info.AddPoint(B_BACKGROUND_ORIGIN, offset);
 	info.AddInt32(kBackgroundImageSet, 0);
 	return write_wallpaper(info, log);
