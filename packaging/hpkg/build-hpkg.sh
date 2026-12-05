@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build powertheme-<version>-1-x86_64.hpkg on a Haiku or Renku system.
+# Build powertheme-<version>-<revision>-x86_64.hpkg on a Haiku or Renku system.
 #
 #   sh packaging/hpkg/build-hpkg.sh <build-dir> <icons-dir> [<version>]
 #
@@ -17,7 +17,9 @@ set -eu
 
 build=${1:?usage: build-hpkg.sh <build-dir> <icons-dir> [<version>]}
 icons=${2:?usage: build-hpkg.sh <build-dir> <icons-dir> [<version>]}
-version=${3:-1.3.3}
+version=${3:-1.3.4}
+# the package's own revision, raised for a fix to the same version
+revision=2
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
@@ -71,7 +73,7 @@ cp "$root/README.md" "$root/LICENSE" "$root/packaging/zip/INSTALL.txt" \
 
 cat > "$work/.PackageInfo" <<INFO
 name			powertheme
-version			$version-1
+version			$version-$revision
 architecture	x86_64
 summary			"Power Theme: a theme manager with window borders, controls and icon themes"
 description		"Power Theme switches the desktop between themes, and back: window \
@@ -107,6 +109,6 @@ requires {
 }
 INFO
 
-out="$PWD/powertheme-$version-1-x86_64.hpkg"
+out="$PWD/powertheme-$version-$revision-x86_64.hpkg"
 (cd "$work" && package create -C . "$out")
 echo "$out (for haiku $haiku and later)"
