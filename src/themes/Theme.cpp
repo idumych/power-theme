@@ -2867,8 +2867,11 @@ apply_appearance(const Theme& theme, uint32 parts, BString& log)
 	if ((parts & THEME_COLORS) != 0) {
 		if (!theme.Colors().IsEmpty())
 			set_ui_colors(&theme.Colors());
-		if (theme.HasDesktopColor())
-			BScreen().SetDesktopColor(theme.DesktopColor(), true);
+		// one colour for every workspace, or Tracker's names over them differ
+		if (theme.HasDesktopColor()) {
+			for (int32 i = 0; i < count_workspaces(); i++)
+				BScreen().SetDesktopColor(theme.DesktopColor(), i, true);
+		}
 		// a Theme Manager theme's colours for further workspaces
 		rgb_color color;
 		for (int32 i = 1; theme.DesktopColors().FindColor("color", i, &color)
