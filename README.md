@@ -69,7 +69,7 @@ Down the right is a shelf:
 
 With the QNX theme it looks just like Photon. With any other theme it's drawn in
 that theme's own buttons and colours. The QNX theme turns it on, and other
-themes bring the Deskbar back. To use it with another theme, apply the theme and
+themes bring the Deskbar back, when **Deskbar position** is checked. To use it with another theme, apply the theme and
 then check **Photon shell** in Power Theme's window, or run
 `powertheme --shell=photon`. launch_daemon starts it at login and again if it ends. It keeps windows clear of
 the taskbar and shelf. [More below](#whats-here).
@@ -584,7 +584,8 @@ Rebuild the package when Hokku's decorator classes change; until then,
   starts the Photon shell (below).
 - **The Photon shell** (`apps/PowerShelf`): a desktop shell laid out as
   Photon's, in place of the Deskbar. The QNX theme turns it on
-  (`shell = photon`), and other themes and **Revert** bring the Deskbar back;
+  (`shell = photon`) when its Deskbar position is applied, and other themes
+  (the same way) and **Revert** bring the Deskbar back;
   turn it on or off yourself with **Photon shell** in the window or
   `powertheme --shell=photon` or `--shell=deskbar`, after applying a theme.
   The same program is the Leopard shell (`shell = leopard`, **Leopard shell**,
@@ -664,8 +665,9 @@ Rebuild the package when Hokku's decorator classes change; until then,
     controls, colours, fonts, wallpaper, Deskbar position, icons), and any
     icon theme with
     any theme. Parts whose add-ons or files aren't installed are shown as
-    such and left out. The wallpaper is left alone unless you check
-    **Wallpaper** (`--parts=…,wallpaper` from a Terminal).
+    such and left out. The wallpaper and the Deskbar's position are left
+    alone unless you check **Wallpaper** or **Deskbar position**
+    (`--parts=…,wallpaper,deskbar` from a Terminal).
   - Shows a theme's light and dark versions as one, with a **Mode** menu, and
     switches between them with the parts you applied (see below).
   - Saves your look and icons the first time, so **Revert** always gets

@@ -76,7 +76,8 @@ public:
 		BRect frame = settings.GetRect("frame", BRect());
 		const char* theme = settings.GetString("theme", NULL);
 		fWindow = new ThemesWindow(frame, theme,
-			settings.GetBool("wallpaper", false));
+			settings.GetBool("wallpaper", false),
+			settings.GetBool("deskbar", false));
 		fWindow->Show();
 	}
 
@@ -110,8 +111,8 @@ usage(FILE* out)
 		"  -a, --apply=NAME      apply the theme called NAME\n"
 		"  -p, --parts=LIST      with --apply, only these parts: decorator,\n"
 		"                        controls, colors, fonts, icons, wallpaper,\n"
-		"                        deskbar (all but the wallpaper, unless it's\n"
-		"                        listed)\n"
+		"                        deskbar (all but the wallpaper and the\n"
+		"                        Deskbar position, unless they're listed)\n"
 		"  -m, --mode=MODE       switch the theme in use to its light or dark\n"
 		"                        version, or toggle between them; with --apply,\n"
 		"                        apply that version (light or dark)\n"
@@ -521,8 +522,9 @@ command_line(int argc, char** argv)
 
 	const char* apply = NULL;
 	const char* icons = NULL;
-	// a theme leaves the wallpaper alone unless it's asked for
-	uint32 parts = THEME_ALL & ~THEME_WALLPAPER;
+	// a theme leaves the wallpaper and the Deskbar alone unless they're asked
+	// for
+	uint32 parts = THEME_ALL & ~(THEME_WALLPAPER | THEME_DESKBAR);
 	bool list = false, revert = false, status = false, restart = false;
 	bool build = false, installTools = false;
 	const char* show = NULL;

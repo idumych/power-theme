@@ -264,7 +264,8 @@ get_current_parts()
 {
 	BMessage current;
 	load_message(kCurrentName, current);
-	return current.GetUInt32("parts", THEME_ALL & ~THEME_WALLPAPER);
+	return current.GetUInt32("parts",
+		THEME_ALL & ~(THEME_WALLPAPER | THEME_DESKBAR));
 }
 
 

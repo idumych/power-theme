@@ -498,7 +498,8 @@ ThemesWindow::_RestartTrackerThread(void* data)
 //	#pragma mark - ThemesWindow
 
 
-ThemesWindow::ThemesWindow(BRect frame, const char* selected, bool wallpaper)
+ThemesWindow::ThemesWindow(BRect frame, const char* selected, bool wallpaper,
+	bool deskbar)
 	:
 	BWindow(frame, "Power Theme", B_TITLED_WINDOW,
 		B_AUTO_UPDATE_SIZE_LIMITS | B_QUIT_ON_WINDOW_CLOSE),
@@ -506,7 +507,8 @@ ThemesWindow::ThemesWindow(BRect frame, const char* selected, bool wallpaper)
 		? THEME_MODE_DARK : THEME_MODE_LIGHT),
 	fBusy(false),
 	fHeightWithoutProgress(0),
-	fWantWallpaper(wallpaper)
+	fWantWallpaper(wallpaper),
+	fWantDeskbar(deskbar)
 {
 	fIconChoiceChanged[0] = fIconChoiceChanged[1] = false;
 
@@ -948,9 +950,12 @@ ThemesWindow::MessageReceived(BMessage* message)
 		}
 
 		case kMsgPartChanged:
-			// the wallpaper stays as chosen from theme to theme
+			// the wallpaper and the Deskbar position stay as chosen from theme
+			// to theme
 			if (fWallpaper->IsEnabled())
 				fWantWallpaper = fWallpaper->Value() == B_CONTROL_ON;
+			if (fDeskbar->IsEnabled())
+				fWantDeskbar = fDeskbar->Value() == B_CONTROL_ON;
 			_UpdateButtons();
 			break;
 
@@ -1126,6 +1131,7 @@ ThemesWindow::QuitRequested()
 	BMessage settings;
 	settings.AddRect("frame", Frame());
 	settings.AddBool("wallpaper", fWantWallpaper);
+	settings.AddBool("deskbar", fWantDeskbar);
 	const Theme* theme = _SelectedTheme();
 	if (theme != NULL)
 		settings.AddString("theme", theme->Name());
@@ -1370,7 +1376,8 @@ ThemesWindow::_ShowTheme(const Theme* theme)
 	for (int32 i = 0; i < 6; i++) {
 		boxes[i]->SetEnabled((parts & flags[i]) != 0);
 		boxes[i]->SetValue((parts & flags[i]) != 0
-			&& (flags[i] != THEME_WALLPAPER || fWantWallpaper));
+			&& (flags[i] != THEME_WALLPAPER || fWantWallpaper)
+			&& (flags[i] != THEME_DESKBAR || fWantDeskbar));
 	}
 	if (!fBusy) {
 		if (!fNeedsBuild.IsEmpty()) {

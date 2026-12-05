@@ -31,7 +31,8 @@ class PreviewView;
 class ThemesWindow : public BWindow {
 public:
 								ThemesWindow(BRect frame,
-									const char* selected, bool wallpaper);
+									const char* selected, bool wallpaper,
+									bool deskbar);
 	virtual						~ThemesWindow();
 
 	virtual	void				DispatchMessage(BMessage* message,
@@ -81,6 +82,7 @@ private:
 			float				fHeightWithoutProgress;
 			// whether themes change the wallpaper: only when asked to
 			bool				fWantWallpaper;
+			bool				fWantDeskbar;
 			// why the add-ons must be built before a theme is applied, or ""
 			BString				fNeedsBuild;
 
