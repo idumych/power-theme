@@ -55,6 +55,7 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "MenuFieldFrame.h"
 #include "UIScale.h"
 
 
@@ -397,18 +398,24 @@ SmokeControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
-	if (!rect.IsValid() || !ShouldDraw(view, rect, updateRect))
+	// the outline and its shadow a pixel wide at 100%, and the corners as
+	// much rounder
+	const float unit = client_ui_unit();
+	if (!rect.IsValid() || !ShouldDraw(view, rect, updateRect)) {
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
+	}
 
 	view->PushState();
-	const BRect inside = draw_shadowed_outline(view, rect, kFieldRadius,
-		solid(background, view), outline_color(flags), flags);
+	const BRect inside = draw_shadowed_outline(view, rect,
+		kFieldRadius * unit, solid(background, view), outline_color(flags),
+		flags, unit);
 	// the face, for where the menu bar doesn't cover it
-	fill_gradient(view, inside, kFieldRadius - 1, shift(base, 8),
+	fill_gradient(view, inside, (kFieldRadius - 1) * unit, shift(base, 8),
 		shift(base, -20));
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 
@@ -1011,10 +1018,14 @@ SmokeControlLook::DrawSliderBar(BView* view, BRect rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the outline a pixel wide at 100%, and the corners as much rounder
+	const float unit = client_ui_unit();
+	const float radius = kSliderRadius * unit;
+
 	view->PushState();
 	view->SetHighColor(outline_color(flags, false));
-	view->FillRoundRect(rect, kSliderRadius, kSliderRadius);
-	fill_gradient(view, rect.InsetByCopy(1, 1), kSliderRadius - 1,
+	view->FillRoundRect(rect, radius, radius);
+	fill_gradient(view, rect.InsetByCopy(unit, unit), radius - unit,
 		shift(fillColor, -8), shift(fillColor, 8),
 		orientation == B_HORIZONTAL);
 	view->PopState();
@@ -1032,38 +1043,47 @@ SmokeControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	BRect knob(floorf(rect.left), floorf(rect.top), floorf(rect.right) - 1,
-		floorf(rect.bottom) - 1);
+	// the outline, its shadow and the grip's lines a pixel wide at 100%,
+	// and the corners as much rounder
+	const float u = client_ui_unit();
+	const float radius = kSliderRadius * u;
+	BRect knob(floorf(rect.left), floorf(rect.top), floorf(rect.right) - u,
+		floorf(rect.bottom) - u);
 	const rgb_color behind = solid(view->LowColor(), view);
 	const rgb_color face = panel_color();
 
 	view->PushState();
 	view->SetHighColor(shadow_color(behind, flags));
-	view->FillRoundRect(knob.OffsetByCopy(1, 1), kSliderRadius,
-		kSliderRadius);
+	view->FillRoundRect(knob.OffsetByCopy(u, u), radius, radius);
 	view->SetHighColor(outline_color(flags));
-	view->FillRoundRect(knob, kSliderRadius, kSliderRadius);
-	fill_gradient(view, knob.InsetByCopy(1, 1), kSliderRadius - 1, face,
+	view->FillRoundRect(knob, radius, radius);
+	fill_gradient(view, knob.InsetByCopy(u, u), radius - u, face,
 		shift(face, -8));
 
 	const bool horizontal = orientation == B_HORIZONTAL;
 	const float length = floorf((horizontal ? knob.Height() : knob.Width())
 		/ 3);
-	const BPoint middle(floorf((knob.left + knob.right) / 2),
-		floorf((knob.top + knob.bottom) / 2));
-	view->BeginLineArray(2);
-	if (horizontal) {
-		view->AddLine(BPoint(middle.x, middle.y - length / 2),
-			BPoint(middle.x, middle.y + length / 2),
-			outline_color(flags, false));
-		view->AddLine(BPoint(middle.x + 1, middle.y - length / 2 + 1),
-			BPoint(middle.x + 1, middle.y + length / 2), shift(face, 44));
-	} else {
-		view->AddLine(BPoint(middle.x - length / 2, middle.y),
-			BPoint(middle.x + length / 2, middle.y),
-			outline_color(flags, false));
-		view->AddLine(BPoint(middle.x - length / 2 + 1, middle.y + 1),
-			BPoint(middle.x + length / 2, middle.y + 1), shift(face, 44));
+	const BPoint middle(floorf((knob.left + knob.right + 1 - u) / 2),
+		floorf((knob.top + knob.bottom + 1 - u) / 2));
+	view->BeginLineArray(2 * (int32)u);
+	for (int32 i = 0; i < (int32)u; i++) {
+		if (horizontal) {
+			view->AddLine(BPoint(middle.x + i, middle.y - length / 2),
+				BPoint(middle.x + i, middle.y + length / 2),
+				outline_color(flags, false));
+			view->AddLine(BPoint(middle.x + u + i,
+					middle.y - length / 2 + u),
+				BPoint(middle.x + u + i, middle.y + length / 2),
+				shift(face, 44));
+		} else {
+			view->AddLine(BPoint(middle.x - length / 2, middle.y + i),
+				BPoint(middle.x + length / 2, middle.y + i),
+				outline_color(flags, false));
+			view->AddLine(BPoint(middle.x - length / 2 + u,
+					middle.y + u + i),
+				BPoint(middle.x + length / 2, middle.y + u + i),
+				shift(face, 44));
+		}
 	}
 	view->EndLineArray();
 	view->PopState();
@@ -1111,22 +1131,26 @@ SmokeControlLook::DrawTabFrame(BView* view, BRect& rect,
 	view->SetHighColor(solid(view->LowColor(), view));
 	view->FillRect(rect);
 
+	// its lines a pixel wide at 100%, and the corners as much rounder
+	const float unit = client_ui_unit();
+	const float radius = kTabRadius * unit;
+
 	// the strip's box, run past the pane's edge so that only its outer
 	// corners are rounded
 	BRect strip(rect);
 	switch (side) {
 		default:
 		case BTabView::kTopSide:
-			strip.bottom += kTabRadius * 2;
+			strip.bottom += radius * 2;
 			break;
 		case BTabView::kBottomSide:
-			strip.top -= kTabRadius * 2;
+			strip.top -= radius * 2;
 			break;
 		case BTabView::kLeftSide:
-			strip.right += kTabRadius * 2;
+			strip.right += radius * 2;
 			break;
 		case BTabView::kRightSide:
-			strip.left -= kTabRadius * 2;
+			strip.left -= radius * 2;
 			break;
 	}
 
@@ -1134,29 +1158,35 @@ SmokeControlLook::DrawTabFrame(BView* view, BRect& rect,
 	const rgb_color outline = ui_color(B_CONTROL_BORDER_COLOR);
 	if (borderStyle != B_NO_BORDER) {
 		view->SetHighColor(outline);
-		view->FillRoundRect(strip, kTabRadius, kTabRadius);
-		strip.InsetBy(1, 1);
+		view->FillRoundRect(strip, radius, radius);
+		strip.InsetBy(unit, unit);
 	}
 	view->SetHighColor(ui_color(B_CONTROL_BACKGROUND_COLOR));
-	view->FillRoundRect(strip, kTabRadius - 1, kTabRadius - 1);
+	view->FillRoundRect(strip, radius - unit, radius - unit);
 
 	// the pane's edge
 	if (borderStyle != B_NO_BORDER) {
 		view->SetHighColor(outline);
-		switch (side) {
-			default:
-			case BTabView::kTopSide:
-				view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
-				break;
-			case BTabView::kBottomSide:
-				view->StrokeLine(rect.LeftTop(), rect.RightTop());
-				break;
-			case BTabView::kLeftSide:
-				view->StrokeLine(rect.RightTop(), rect.RightBottom());
-				break;
-			case BTabView::kRightSide:
-				view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
-				break;
+		for (int32 i = 0; i < (int32)unit; i++) {
+			switch (side) {
+				default:
+				case BTabView::kTopSide:
+					view->StrokeLine(rect.LeftBottom() - BPoint(0, i),
+						rect.RightBottom() - BPoint(0, i));
+					break;
+				case BTabView::kBottomSide:
+					view->StrokeLine(rect.LeftTop() + BPoint(0, i),
+						rect.RightTop() + BPoint(0, i));
+					break;
+				case BTabView::kLeftSide:
+					view->StrokeLine(rect.RightTop() - BPoint(i, 0),
+						rect.RightBottom() - BPoint(i, 0));
+					break;
+				case BTabView::kRightSide:
+					view->StrokeLine(rect.LeftTop() + BPoint(i, 0),
+						rect.LeftBottom() + BPoint(i, 0));
+					break;
+			}
 		}
 	}
 	view->PopState();
@@ -1479,56 +1509,75 @@ SmokeControlLook::_DrawMenuFieldBackground(BView* view, BRect& rect,
 		return;
 
 	const bool disabled = (flags & B_DISABLED) != 0;
-	// the outline's inside, as the frame left it
-	const BRect inside(rect.left - 1, rect.top - 1, rect.right, rect.bottom);
+	// the lines a pixel wide at 100%, and the corners as much rounder
+	const float u = client_ui_unit();
+	const float radius = (kFieldRadius - 1) * u;
 
 	view->PushState();
 	view->ClipToRect(rect);
+
+	// the inner part of the field's frame, which the bar covers
+	BRect frame;
+	rgb_color background;
+	uint32 frameFlags;
+	if (menu_field_frame_in_bar(view, rect, flags, frame, background,
+			frameFlags)) {
+		DrawMenuFieldFrame(view, frame, updateRect, base, background,
+			frameFlags);
+		rect = frame;
+	}
+
+	// the outline's inside, as the frame left it
+	const BRect inside(rect.left - u, rect.top - u, rect.right, rect.bottom);
+
 	if (disabled) {
-		fill_gradient(view, inside, kFieldRadius - 1, panel_color(),
+		fill_gradient(view, inside, radius, panel_color(),
 			shift(panel_color(), -8));
 	} else {
-		fill_gradient(view, inside, kFieldRadius - 1, shift(base, 8),
+		fill_gradient(view, inside, radius, shift(base, 8),
 			shift(base, -20));
 	}
 
 	BRect text(rect);
 	if (popupIndicator) {
 		const float indicator = ComposeSpacing(B_USE_ITEM_SPACING);
-		const float width = std::max(9.0f, indicator - 4);
+		const float width = std::max(9.0f * u, indicator - 4 * u);
 		BRect section(rect.right - width + 1, inside.top, inside.right,
 			inside.bottom);
 
 		const rgb_color selected = disabled
 			? shift(panel_color(), -16)
 			: ui_color(B_MENU_SELECTED_BACKGROUND_COLOR);
-		fill_gradient(view, section.InsetByCopy(0, 0), kFieldRadius - 1,
+		fill_gradient(view, section.InsetByCopy(0, 0), radius,
 			mix(selected, make_color(255, 255, 255), 0.15f),
 			shift(selected, -34));
 		// square off the section's left corners again
 		fill_gradient(view, BRect(section.left, section.top,
-			section.left + kFieldRadius, section.bottom), 0,
+			section.left + kFieldRadius * u, section.bottom), 0,
 			mix(selected, make_color(255, 255, 255), 0.15f),
 			shift(selected, -34));
 
 		view->SetHighColor(outline_color(flags, false));
-		view->StrokeLine(BPoint(section.left - 1, inside.top),
-			BPoint(section.left - 1, inside.bottom));
+		view->FillRect(BRect(section.left - u, inside.top, section.left - 1,
+			inside.bottom));
 
-		// the arrow: 5 x 3 pixels, pointing down
-		const float middle = floorf((section.left + section.right) / 2);
-		const float top = floorf((section.top + section.bottom) / 2) - 1;
+		// the arrow: 5 x 3 pixels at 100%, pointing down
+		const float middle = floorf((section.left + section.right + 1 - u)
+			/ 2);
+		const float top = floorf((section.top + section.bottom + 1 - u) / 2)
+			- u;
 		view->SetHighColor(disabled ? shift(panel_color(), 24)
 			: ui_color(B_MENU_SELECTED_ITEM_TEXT_COLOR));
 		for (int32 i = 0; i < 3; i++) {
-			view->FillRect(BRect(middle - 2 + i, top + i, middle + 2 - i,
-				top + i));
+			view->FillRect(BRect(middle + (i - 2) * u, top + i * u,
+				middle + (3 - i) * u - 1, top + (i + 1) * u - 1));
 		}
-		text.right = std::min(section.left - 2, rect.right - indicator + 1);
+		text.right = std::min(section.left - 2 * u,
+			rect.right - indicator + 1);
 	}
 	view->PopState();
 
-	text.InsetBy(1, 1);
+	text.InsetBy(u, u);
 	rect = text;
 }
 
@@ -1577,7 +1626,10 @@ SmokeControlLook::_DrawTab(BView* view, BRect& rect,
 		return result;
 	};
 
-	const float top = 3;
+	// its lines a pixel wide at 100%, and the corners as much rounder
+	const float unit = client_ui_unit();
+	const float radius = kTabRadius * unit;
+	const float top = 3 * unit;
 	const rgb_color panel = panel_color();
 
 	view->PushState();
@@ -1585,15 +1637,16 @@ SmokeControlLook::_DrawTab(BView* view, BRect& rect,
 
 	if (active) {
 		// rounded at its outer corners only: the box runs on past the tab
-		BRect box = area(0, top, length, depth + kTabRadius * 2);
+		BRect box = area(0, top, length, depth + radius * 2);
 		view->SetHighColor(ui_color(B_CONTROL_BORDER_COLOR));
-		view->FillRoundRect(box, kTabRadius, kTabRadius);
+		view->FillRoundRect(box, radius, radius);
 
-		BRect inside = area(1, top + 1, length - 1, depth + kTabRadius * 2);
+		BRect inside = area(unit, top + unit, length - unit,
+			depth + radius * 2);
 		BGradientLinear gradient;
 		gradient.AddColor(shift(panel, 23), 0);
 		gradient.AddColor(panel, 255);
-		const BRect span = area(1, top + 1, length - 1, depth);
+		const BRect span = area(unit, top + unit, length - unit, depth);
 		switch (side) {
 			default:
 			case BTabView::kTopSide:
@@ -1613,22 +1666,24 @@ SmokeControlLook::_DrawTab(BView* view, BRect& rect,
 				gradient.SetEnd(span.LeftTop());
 				break;
 		}
-		view->FillRoundRect(inside, kTabRadius - 1, kTabRadius - 1, gradient);
+		view->FillRoundRect(inside, radius - unit, radius - unit, gradient);
 	} else {
 		// a shadow line before the tab, curving in at its outer end
 		const rgb_color shadow = shift(panel, -33);
 		view->SetHighColor(shadow);
-		view->FillRect(area(1, top + 3, 1, depth - 1));
-		view->FillRect(area(2, top + 1, 2, top + 2));
+		view->FillRect(area(unit, top + 3 * unit, 2 * unit - 1,
+			depth - unit));
+		view->FillRect(area(2 * unit, top + unit, 3 * unit - 1,
+			top + 3 * unit - 1));
 		view->SetHighColor(mix(shadow, ui_color(B_CONTROL_BACKGROUND_COLOR),
 			0.5f));
-		view->FillRect(area(3, top, 4, top));
+		view->FillRect(area(3 * unit, top, 5 * unit - 1, top + unit - 1));
 	}
 
 	view->PopState();
 
 	// the label's room
-	rect = area(3, top + 1, length - 3, depth - 1);
+	rect = area(3 * unit, top + unit, length - 3 * unit, depth - unit);
 }
 
 

@@ -24,6 +24,7 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "MenuFieldFrame.h"
 #include "UIScale.h"
 
 
@@ -507,15 +508,17 @@ QNXControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
+	// two lines, each a pixel wide at 100%
+	const float u = unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
-		draw_sink(view, rect);
+		draw_sink(view, rect, u);
 		view->SetHighColor(outline_color(flags));
-		view->StrokeRect(rect.InsetByCopy(1, 1));
+		stroke_rect(view, rect.InsetByCopy(u, u), u);
 		view->PopState();
 	}
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * u, 2 * u);
 }
 
 
@@ -530,22 +533,38 @@ QNXControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the lines a pixel wide at 100%
+	const float u = unit();
+
 	view->PushState();
 	view->ClipToRect(rect);
 
-	draw_face(view, rect, flags & ~(B_ACTIVATED | B_CLICKED));
+	// the inner part of the field's frame, which the bar covers
+	BRect frame;
+	rgb_color background;
+	uint32 frameFlags;
+	if (menu_field_frame_in_bar(view, rect, flags, frame, background,
+			frameFlags)) {
+		DrawMenuFieldFrame(view, frame, updateRect, base, background,
+			frameFlags);
+		rect = frame;
+	}
+
+	draw_face(view, rect, flags & ~(B_ACTIVATED | B_CLICKED), B_HORIZONTAL,
+		u);
 
 	if (popupIndicator) {
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth * unit() + 1;
-		fill_line(view, indicator.left, rect.top + 1, indicator.left,
-			rect.bottom - 1, kGroove);
-		fill_line(view, indicator.left + 1, rect.top + 1, indicator.left + 1,
-			rect.bottom - 1, kWhite);
+		indicator.left = indicator.right - kIndicatorWidth * u + 1;
+		fill_line(view, indicator.left, rect.top + u, indicator.left + u - 1,
+			rect.bottom - u, kGroove);
+		fill_line(view, indicator.left + u, rect.top + u,
+			indicator.left + 2 * u - 1, rect.bottom - u, kWhite);
 		const rgb_color mark = (flags & B_DISABLED) != 0 ? kArrowDisabled
 			: kBlack;
-		BRect head(indicator.left + 2, rect.top, indicator.right, rect.bottom);
-		head.OffsetBy(0, -unit());
+		BRect head(indicator.left + 2 * u, rect.top, indicator.right,
+			rect.bottom);
+		head.OffsetBy(0, -u);
 		draw_triangle(view, head, B_DOWN_ARROW, mark, 3, 4);
 		const float x = floorf((head.left + head.right) / 2);
 		const float y = floorf((head.top + head.bottom) / 2);
@@ -553,7 +572,7 @@ QNXControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 		view->SetHighColor(mark);
 		fill_units(view, x, y, -3, 4, 3, 4);
 		view->PopState();
-		rect.right = indicator.left - 1;
+		rect.right = indicator.left - u;
 	}
 
 	view->PopState();
@@ -694,17 +713,20 @@ QNXControlLook::DrawCheckBox(BView* view, BRect& rect,
 	fill_line(view, g.RightStart(0), g.BottomStart(0), g.Right(0),
 		g.Bottom(0), kBoxCorner);
 
-	const BRect cross(inside.InsetByCopy(2, 2));
+	const BRect cross(inside.InsetByCopy(2 * u, 2 * u));
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
-		const float middle = floorf((cross.top + cross.bottom) / 2);
-		fill_line(view, cross.left, middle, cross.right, middle + 1, mark);
+		const float middle = floorf((cross.top + cross.bottom) / 2) + 1 - u;
+		fill_line(view, cross.left, middle, cross.right, middle + 2 * u - 1,
+			mark);
 	} else if ((flags & B_ACTIVATED) != 0 && cross.IsValid()) {
-		// a pixel and a half wide: a dark line with a soft one beside it
+		// a pixel and a half wide at 100%: a dark line with a soft one
+		// beside it
+		view->SetPenSize(u);
 		view->SetHighColor(kMarkSoft);
-		view->StrokeLine(BPoint(cross.left + 1, cross.top),
-			BPoint(cross.right, cross.bottom - 1));
-		view->StrokeLine(BPoint(cross.right - 1, cross.top),
-			BPoint(cross.left, cross.bottom - 1));
+		view->StrokeLine(BPoint(cross.left + u, cross.top),
+			BPoint(cross.right, cross.bottom - u));
+		view->StrokeLine(BPoint(cross.right - u, cross.top),
+			BPoint(cross.left, cross.bottom - u));
 		view->SetHighColor(mark);
 		view->StrokeLine(cross.LeftTop(), cross.RightBottom());
 		view->StrokeLine(cross.RightTop(), cross.LeftBottom());
@@ -914,14 +936,17 @@ QNXControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	view->PushState();
 
+	// five pixels across at 100%
+	const float u = unit();
 	BRect bar(rect);
 	if (orientation == B_HORIZONTAL) {
-		bar.top = floorf((rect.top + rect.bottom) / 2) - 2;
-		bar.bottom = bar.top + 4;
+		bar.top = floorf((rect.top + rect.bottom) / 2) - 2 * u;
+		bar.bottom = bar.top + 5 * u - 1;
 	} else {
-		bar.left = floorf((rect.left + rect.right) / 2) - 2;
-		bar.right = bar.left + 4;
+		bar.left = floorf((rect.left + rect.right) / 2) - 2 * u;
+		bar.right = bar.left + 5 * u - 1;
 	}
+	const PixelGrid g(bar, u);
 	// an application's fill colour, when it has one; Haiku passes a grey tint
 	// of the panel for the part with none
 	const bool isGrey = fillColor.red == fillColor.green
@@ -929,15 +954,19 @@ QNXControlLook::DrawSliderBar(BView* view, BRect rect,
 	fill_line(view, bar.left, bar.top, bar.right, bar.bottom,
 		!isGrey && (flags & B_DISABLED) == 0 ? fillColor : kGrooveFace);
 	if (orientation == B_HORIZONTAL) {
-		fill_line(view, bar.left, bar.top, bar.right, bar.top, kGrooveDark);
-		fill_line(view, bar.left, bar.bottom - 1, bar.right, bar.bottom - 1,
+		fill_line(view, bar.left, g.Top(0), bar.right, g.TopEnd(0),
+			kGrooveDark);
+		fill_line(view, bar.left, g.BottomStart(1), bar.right, g.Bottom(1),
 			outline_color(flags));
-		fill_line(view, bar.left, bar.bottom, bar.right, bar.bottom, kEtchLight);
+		fill_line(view, bar.left, g.BottomStart(0), bar.right, g.Bottom(0),
+			kEtchLight);
 	} else {
-		fill_line(view, bar.left, bar.top, bar.left, bar.bottom, kGrooveDark);
-		fill_line(view, bar.right - 1, bar.top, bar.right - 1, bar.bottom,
+		fill_line(view, g.Left(0), bar.top, g.LeftEnd(0), bar.bottom,
+			kGrooveDark);
+		fill_line(view, g.RightStart(1), bar.top, g.Right(1), bar.bottom,
 			outline_color(flags));
-		fill_line(view, bar.right, bar.top, bar.right, bar.bottom, kEtchLight);
+		fill_line(view, g.RightStart(0), bar.top, g.Right(0), bar.bottom,
+			kEtchLight);
 	}
 
 	view->PopState();
@@ -953,14 +982,18 @@ QNXControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the lines a pixel wide at 100%
+	const float u = unit();
 	view->PushState();
 	view->SetHighColor(outline_color(flags));
-	view->StrokeRect(rect);
-	const BRect face(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect, u);
+	const BRect face(rect.InsetByCopy(u, u));
 	fill_shade(view, face, kSliderTop, kSliderBottom,
 		orientation == B_HORIZONTAL ? B_HORIZONTAL : B_VERTICAL);
-	fill_line(view, face.left, face.top, face.left, face.bottom, kWhite);
-	fill_line(view, face.left, face.top, face.right, face.top, kWhite);
+	fill_line(view, face.left, face.top, face.left + u - 1, face.bottom,
+		kWhite);
+	fill_line(view, face.left, face.top, face.right, face.top + u - 1,
+		kWhite);
 	view->PopState();
 }
 
@@ -1042,19 +1075,22 @@ QNXControlLook::DrawGroupFrame(BView* view, BRect& rect,
 //	#pragma mark - tabs
 
 
-//!	The page's edge on the tabs' side, as the rectangle's row or column.
+/*!	The page's edge on the tabs' side, as the rectangle's rows or columns, a
+	pixel at 100%.
+*/
 static BRect
 page_edge(const BRect& r, uint32 side)
 {
+	const float u = unit();
 	switch (side) {
 		case BTabView::kBottomSide:
-			return BRect(r.left, r.top, r.right, r.top);
+			return BRect(r.left, r.top, r.right, r.top + u - 1);
 		case BTabView::kLeftSide:
-			return BRect(r.right, r.top, r.right, r.bottom);
+			return BRect(r.right - u + 1, r.top, r.right, r.bottom);
 		case BTabView::kRightSide:
-			return BRect(r.left, r.top, r.left, r.bottom);
+			return BRect(r.left, r.top, r.left + u - 1, r.bottom);
 		default:
-			return BRect(r.left, r.bottom, r.right, r.bottom);
+			return BRect(r.left, r.bottom - u + 1, r.right, r.bottom);
 	}
 }
 
@@ -1084,16 +1120,21 @@ tab_point(const BRect& rect, uint32 side, float along, float across)
 	the page at its end, a pixel for each row, so the slant is as wide as the
 	tab is deep; a light line inside along its start, its far edge and its
 	slant. Behind the chosen tab, a tab is as deep but darker, and sits on the
-	page's line.
+	page's line. At the scale, each of these pixels is a block unit() pixels
+	square.
 */
 static void
 draw_tab(BView* view, const BRect& rect, uint32 side, bool open)
 {
+	const float u = unit();
 	const bool across = side == BTabView::kLeftSide
 		|| side == BTabView::kRightSide;
-	const float length = across ? rect.Height() + 1 : rect.Width() + 1;
+	// in blocks
+	const float length = floorf((across ? rect.Height() + 1
+		: rect.Width() + 1) / u);
 	// from the page's line to the far edge
-	const float top = across ? rect.Width() : rect.Height();
+	const float top = floorf(((across ? rect.Width() : rect.Height()) + 1)
+		/ u) - 1;
 	const float slant = std::max(0.0f, std::min(top, length - 4));
 	const float end = length - 1 - slant;
 	const rgb_color face = open ? ui_color(B_PANEL_BACKGROUND_COLOR)
@@ -1108,7 +1149,8 @@ draw_tab(BView* view, const BRect& rect, uint32 side, bool open)
 	auto run = [&](float out, float from, float to, rgb_color color) {
 		if (from > to)
 			return;
-		const BPoint a = at(from, out), b = at(to, out);
+		const BPoint a = at(from * u, out * u);
+		const BPoint b = at(to * u + u - 1, out * u + u - 1);
 		fill_line(view, std::min(a.x, b.x), std::min(a.y, b.y),
 			std::max(a.x, b.x), std::max(a.y, b.y), color);
 	};
@@ -1146,33 +1188,35 @@ draw_tab(BView* view, const BRect& rect, uint32 side, bool open)
 static void
 inset_tab(BRect& rect, uint32 side)
 {
-	// the label may run under the slant's upper half, as Photon's did
+	// the label may run under the slant's upper half, as Photon's did; the
+	// outline a pixel wide at 100%
+	const float u = unit();
 	const float slant = floorf(((side == BTabView::kLeftSide
 		|| side == BTabView::kRightSide) ? rect.Width() : rect.Height()) / 2);
 	switch (side) {
 		case BTabView::kBottomSide:
-			rect.top += 1;
-			rect.bottom -= 2;
-			rect.left += 3;
-			rect.right -= slant - 2;
+			rect.top += u;
+			rect.bottom -= 2 * u;
+			rect.left += 3 * u;
+			rect.right -= slant - 2 * u;
 			break;
 		case BTabView::kLeftSide:
-			rect.left += 2;
-			rect.right -= 1;
-			rect.top += 3;
-			rect.bottom -= slant - 2;
+			rect.left += 2 * u;
+			rect.right -= u;
+			rect.top += 3 * u;
+			rect.bottom -= slant - 2 * u;
 			break;
 		case BTabView::kRightSide:
-			rect.left += 1;
-			rect.right -= 2;
-			rect.top += 3;
-			rect.bottom -= slant - 2;
+			rect.left += u;
+			rect.right -= 2 * u;
+			rect.top += 3 * u;
+			rect.bottom -= slant - 2 * u;
 			break;
 		default:
-			rect.top += 2;
-			rect.bottom -= 1;
-			rect.left += 3;
-			rect.right -= slant - 2;
+			rect.top += 2 * u;
+			rect.bottom -= u;
+			rect.left += 3 * u;
+			rect.right -= slant - 2 * u;
 			break;
 	}
 }
