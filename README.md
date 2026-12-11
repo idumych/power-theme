@@ -1,5 +1,7 @@
 # Power Theme
 
+![power-theme: One click, a whole new look. Screenshots of the Power Theme window, the AmigaOS 3 theme, and Haiku's look turned into Leopard](docs/hero.png)
+
 ![Power Theme on Haiku](docs/screenshots/power-theme.png)
 
 **Power Theme** is a theme manager for [Renku OS](https://github.com/RenkuOS/Source)

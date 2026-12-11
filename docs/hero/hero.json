@@ -1,0 +1,17 @@
+{
+  "name": "power-theme",
+  "title": ["One click,", "a whole new look."],
+  "subtitle": ["A theme manager for Renku OS and Haiku: window", "borders, controls, colours, fonts and icons."],
+  "chips": [["Renku OS", ".hpkg"], ["Haiku", ".hpkg"], ["Theme Manager", "themes"], ["freedesktop", "icons"]],
+  "footer": "borders  ·  controls  ·  Photon and Leopard shells",
+  "style": "beos",
+  "cards": [
+    {"path": "../screenshots/themes-window.png", "caption": "Power Theme", "x": 590, "y": 40, "width": 290, "angle": 3},
+    {"path": "../screenshots/amigaos3.png", "caption": "AmigaOS 3", "x": 935, "y": 34, "width": 300, "angle": -4},
+    {"path": "../screenshots/haiku-light.png", "caption": "Haiku", "x": 590, "y": 340, "width": 290, "angle": 0},
+    {"path": "../screenshots/leopard.png", "caption": "Leopard", "x": 975, "y": 340, "width": 290, "angle": 0}
+  ],
+  "arrows": [
+    {"from": [888, 450], "to": [968, 450], "label": "Apply", "bend": -24, "label_pos": "below"}
+  ]
+}
