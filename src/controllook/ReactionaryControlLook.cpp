@@ -241,6 +241,69 @@ draw_sunken(BView* view, BRect& rect, const rgb_color& face,
 
 
 //! Windows' dotted focus rectangle: every other pixel.
+/*!	Draws a 100% pixel drawing at the scale: each of its pixels a block
+	\a unit pixels square, the drawing's (0, 0) at \a origin.
+*/
+class BlockPainter {
+public:
+	BlockPainter(BView* view, const BPoint& origin, float unit)
+		:
+		fView(view),
+		fOrigin(origin),
+		fUnit(unit)
+	{
+	}
+
+	//!	Where the drawing's pixels in \a rect cover.
+	BRect Map(const BRect& rect) const
+	{
+		return BRect(fOrigin.x + rect.left * fUnit,
+			fOrigin.y + rect.top * fUnit,
+			fOrigin.x + rect.right * fUnit + fUnit - 1,
+			fOrigin.y + rect.bottom * fUnit + fUnit - 1);
+	}
+
+	void Rect(const BRect& rect, const rgb_color& color) const
+	{
+		if (!rect.IsValid())
+			return;
+		fView->SetHighColor(color);
+		fView->FillRect(Map(rect));
+	}
+
+	/*!	A line from \a from to \a to, both included: across, down or at
+		45 degrees, as the pixels a one pixel line between them sets. At
+		100% it is the view's own line, as it always was.
+	*/
+	void Line(const BPoint& from, const BPoint& to,
+		const rgb_color& color) const
+	{
+		if (fUnit <= 1) {
+			fView->SetHighColor(color);
+			fView->StrokeLine(from + fOrigin, to + fOrigin);
+			return;
+		}
+
+		const float dx = to.x - from.x;
+		const float dy = to.y - from.y;
+		const int32 steps = (int32)roundf(std::max(fabsf(dx), fabsf(dy)));
+		const float stepX = steps > 0 ? dx / steps : 0;
+		const float stepY = steps > 0 ? dy / steps : 0;
+		fView->SetHighColor(color);
+		for (int32 i = 0; i <= steps; i++) {
+			const float x = roundf(from.x + i * stepX);
+			const float y = roundf(from.y + i * stepY);
+			fView->FillRect(Map(BRect(x, y, x, y)));
+		}
+	}
+
+private:
+	BView*	fView;
+	BPoint	fOrigin;
+	float	fUnit;
+};
+
+
 static void
 draw_focus_rect(BView* view, BRect rect, const rgb_color& color)
 {
@@ -1011,8 +1074,14 @@ ReactionaryControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	BRect frame(floorf(rect.left), floorf(rect.top), floorf(rect.right) - 1,
-		floorf(rect.bottom) - 1);
+	const BRect real(floorf(rect.left), floorf(rect.top),
+		floorf(rect.right) - 1, floorf(rect.bottom) - 1);
+	// drawn as at 100%, each pixel a block unit pixels square: frame is in
+	// those pixels, counted from real's top left
+	const float unit = client_ui_unit();
+	const BlockPainter paint(view, real.LeftTop(), unit);
+	const BRect frame(0, 0, floorf((real.Width() + 1) / unit) - 1,
+		floorf((real.Height() + 1) / unit) - 1);
 	const bool horizontal = orientation == B_HORIZONTAL;
 	const float across = horizontal ? frame.Width() : frame.Height();
 	const float point = floorf(across / 2);
@@ -1026,51 +1095,52 @@ ReactionaryControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 		box.bottom -= point;
 	else
 		box.left += point;
-	view->SetHighColor(fill);
-	view->FillRect(box);
+	paint.Rect(box, fill);
 
 	// the point, row by row
 	for (float i = 0; i < point; i++) {
 		if (horizontal) {
-			view->FillRect(BRect(frame.left + i + 1, box.bottom + 1 + i,
-				frame.right - i - 1, box.bottom + 1 + i));
+			paint.Rect(BRect(frame.left + i + 1, box.bottom + 1 + i,
+				frame.right - i - 1, box.bottom + 1 + i), fill);
 		} else {
-			view->FillRect(BRect(box.left - 1 - i, frame.top + i + 1,
-				box.left - 1 - i, frame.bottom - i - 1));
+			paint.Rect(BRect(box.left - 1 - i, frame.top + i + 1,
+				box.left - 1 - i, frame.bottom - i - 1), fill);
 		}
 	}
 
 	// the edges: white on the lit sides, dark grey and grey on the others
-	view->BeginLineArray(8);
 	if (horizontal) {
 		const BPoint tip((frame.left + frame.right) / 2, frame.bottom);
-		view->AddLine(frame.LeftTop(), BPoint(frame.right - 1, frame.top),
+		paint.Line(frame.LeftTop(), BPoint(frame.right - 1, frame.top),
 			highlight_color());
-		view->AddLine(frame.LeftTop(), box.LeftBottom(), highlight_color());
-		view->AddLine(box.LeftBottom(), BPoint(floorf(tip.x), tip.y), highlight_color());
-		view->AddLine(frame.RightTop(), box.RightBottom(), dark_shadow_color());
-		view->AddLine(box.RightBottom(), BPoint(ceilf(tip.x), tip.y),
+		paint.Line(frame.LeftTop(), box.LeftBottom(), highlight_color());
+		paint.Line(box.LeftBottom(), BPoint(floorf(tip.x), tip.y),
+			highlight_color());
+		paint.Line(frame.RightTop(), box.RightBottom(), dark_shadow_color());
+		paint.Line(box.RightBottom(), BPoint(ceilf(tip.x), tip.y),
 			dark_shadow_color());
-		view->AddLine(BPoint(frame.right - 1, frame.top + 1),
+		paint.Line(BPoint(frame.right - 1, frame.top + 1),
 			BPoint(box.right - 1, box.bottom), shadow_color());
-		view->AddLine(BPoint(box.right - 1, box.bottom + 1),
+		paint.Line(BPoint(box.right - 1, box.bottom + 1),
 			BPoint(ceilf(tip.x), tip.y - 1), shadow_color());
 	} else {
 		const BPoint tip(frame.left, (frame.top + frame.bottom) / 2);
-		view->AddLine(box.LeftTop(), BPoint(frame.right - 1, frame.top),
+		paint.Line(box.LeftTop(), BPoint(frame.right - 1, frame.top),
 			highlight_color());
-		view->AddLine(box.LeftTop(), BPoint(tip.x, floorf(tip.y)), highlight_color());
-		view->AddLine(frame.RightTop(), frame.RightBottom(), dark_shadow_color());
-		view->AddLine(box.LeftBottom(), frame.RightBottom(), dark_shadow_color());
-		view->AddLine(box.LeftBottom(), BPoint(tip.x, ceilf(tip.y)),
+		paint.Line(box.LeftTop(), BPoint(tip.x, floorf(tip.y)),
+			highlight_color());
+		paint.Line(frame.RightTop(), frame.RightBottom(), dark_shadow_color());
+		paint.Line(box.LeftBottom(), frame.RightBottom(), dark_shadow_color());
+		paint.Line(box.LeftBottom(), BPoint(tip.x, ceilf(tip.y)),
 			dark_shadow_color());
-		view->AddLine(BPoint(box.left + 1, box.bottom - 1),
+		paint.Line(BPoint(box.left + 1, box.bottom - 1),
 			BPoint(frame.right - 1, frame.bottom - 1), shadow_color());
 	}
-	view->EndLineArray();
 
-	if ((flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED)
-		draw_focus_rect(view, box.InsetByCopy(2, 2), focus_color());
+	if ((flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED) {
+		draw_focus_rect(view, paint.Map(box).InsetByCopy(2 * unit, 2 * unit),
+			focus_color());
+	}
 
 	view->PopState();
 }

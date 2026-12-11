@@ -835,6 +835,9 @@ AmigaControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	view->SetPenSize(unit);
 	BRect r(rect);
 	r.bottom -= unit;
+	// the pen is centred on the outline: keep all of it inside rect
+	const float inset = (unit - 1) / 2;
+	r.InsetBy(inset, inset);
 	BPoint points[5];
 	if (orientation == B_HORIZONTAL) {
 		const float tip = std::min(6.0f * unit, floorf(r.Width() / 2));
