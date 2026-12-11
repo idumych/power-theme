@@ -31,6 +31,7 @@
 #include "PatternHandler.h"
 
 #include "AmigaOS3WindowArt.h"
+#include "UIScale.h"
 
 
 // the bar's pieces, left to right: the frame's corner, the close gadget, the
@@ -522,6 +523,10 @@ AmigaOS3Decorator::_UpdateFont(DesktopSettings& settings)
 	// the titles are plain, as Topaz was, and a utility window's smaller
 	ServerFont font;
 	settings.GetDefaultPlainFont(font);
+	// shortcut: the bar keeps its size at any user interface scale, so the
+	// title keeps to Topaz's 16 pt, which the bar was drawn for; scale the
+	// art to lift this
+	font.SetSize(std::min(font.Size(), 16.0f));
 	if (_IsSmall())
 		font.SetSize(std::max(9.0f, roundf(font.Size() * 11 / 12)));
 
@@ -689,6 +694,11 @@ AmigaOS3Decorator::_IsSmall() const
 float
 AmigaOS3Decorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / (_IsSmall() ? 11.0f : 12.0f),
 		1.0f);
 }
