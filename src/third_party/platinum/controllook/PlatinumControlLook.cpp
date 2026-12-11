@@ -22,6 +22,7 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "MenuFieldFrame.h"
 #include "UIScale.h"
 
 
@@ -132,17 +133,20 @@ stroke_rect(BView* view, const BRect& rect, float width)
 
 /*!	Two small arrows, one above the other: a Platinum pop-up menu's. */
 static void
-draw_updown_arrows(BView* view, const BRect& area, const rgb_color& color)
+draw_updown_arrows(BView* view, const BRect& area, const rgb_color& color,
+	float unit = 1)
 {
-	const float centre = floorf((area.left + area.right) / 2);
-	const float middle = floorf((area.top + area.bottom) / 2);
+	// each of its pixels unit pixels square, around the same middle
+	const float u = unit;
+	const float centre = floorf((area.left + area.right + 1 - u) / 2);
+	const float middle = floorf((area.top + area.bottom + 1 - u) / 2);
 	view->SetHighColor(color);
 	for (int32 row = 0; row < 3; row++) {
-		const float half = row;
-		view->FillRect(BRect(centre - half, middle - 4 + row, centre + half + 1,
-			middle - 4 + row));
-		view->FillRect(BRect(centre - half, middle + 5 - row, centre + half + 1,
-			middle + 5 - row));
+		const float half = row * u;
+		view->FillRect(BRect(centre - half, middle + (row - 4) * u,
+			centre + half + 2 * u - 1, middle + (row - 3) * u - 1));
+		view->FillRect(BRect(centre - half, middle + (5 - row) * u,
+			centre + half + 2 * u - 1, middle + (6 - row) * u - 1));
 	}
 }
 
@@ -511,29 +515,43 @@ PlatinumControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 		return;
 
 	const bool disabled = (flags & B_DISABLED) != 0;
+	// the bevels' lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// the inner part of the field's frame, which the bar covers
+	BRect frame;
+	rgb_color background;
+	uint32 frameFlags;
+	if (menu_field_frame_in_bar(view, rect, flags, frame, background,
+			frameFlags)) {
+		DrawMenuFieldFrame(view, frame, updateRect, base, background,
+			frameFlags);
+		rect = frame;
+	}
+
 	view->SetHighColor(kFace);
 	view->FillRect(rect);
-	bevel(view, rect, disabled ? kFace : kWhite, disabled ? kFace : kShade);
+	bevel(view, rect, disabled ? kFace : kWhite, disabled ? kFace : kShade,
+		unit);
 
 	if (popupIndicator) {
 		// the arrows' own lavender box
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth - 3;
+		indicator.left = indicator.right - kIndicatorWidth * unit - 3 * unit;
 		view->SetHighColor(disabled ? kDisabledOutline : kSoftOutline);
-		view->FillRect(BRect(indicator.left, rect.top, indicator.left,
-			rect.bottom));
-		indicator.left++;
+		view->FillRect(BRect(indicator.left, rect.top,
+			indicator.left + unit - 1, rect.bottom));
+		indicator.left += unit;
 		view->SetHighColor(disabled ? kFace : kLavender);
 		view->FillRect(indicator);
 		if (!disabled)
-			bevel(view, indicator, kLavenderLight, kLavenderShade);
+			bevel(view, indicator, kLavenderLight, kLavenderShade, unit);
 		draw_updown_arrows(view, indicator,
-			disabled ? kDisabledOutline : kBlack);
-		rect.right = indicator.left - 2;
+			disabled ? kDisabledOutline : kBlack, unit);
+		rect.right = indicator.left - 2 * unit;
 	}
 
 	view->PopState();
@@ -886,19 +904,21 @@ PlatinumControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	view->PushState();
 
-	// a sunk groove in the middle of what it's given
+	// a sunk groove in the middle of what it's given, four pixels across
+	// at 100%
+	const float unit = client_ui_unit();
 	BRect bar(rect);
 	if (orientation == B_HORIZONTAL) {
-		bar.top = floorf((rect.top + rect.bottom) / 2) - 1;
-		bar.bottom = bar.top + 3;
+		bar.top = floorf((rect.top + rect.bottom) / 2) + 1 - 2 * unit;
+		bar.bottom = bar.top + 4 * unit - 1;
 	} else {
-		bar.left = floorf((rect.left + rect.right) / 2) - 1;
-		bar.right = bar.left + 3;
+		bar.left = floorf((rect.left + rect.right) / 2) + 1 - 2 * unit;
+		bar.right = bar.left + 4 * unit - 1;
 	}
 
-	bevel(view, bar, kShade, kWhite);
+	bevel(view, bar, kShade, kWhite, unit);
 	view->SetHighColor(fillColor == base ? kTrough : fillColor);
-	view->FillRect(bar.InsetByCopy(1, 1));
+	view->FillRect(bar.InsetByCopy(unit, unit));
 
 	view->PopState();
 }
@@ -920,44 +940,50 @@ PlatinumControlLook::DrawSliderThumb(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// each of its pixels at 100% a block unit pixels square
+	const float u = client_ui_unit();
 	if (orientation == B_HORIZONTAL) {
-		const float tip = std::min(floorf((rect.Width() + 1) / 2), 4.0f);
-		const float shoulder = rect.bottom - tip;
+		const float tip = std::min(floorf((rect.Width() + 1) / 2 / u), 4.0f);
+		const float shoulder = rect.bottom - tip * u;
 		view->SetHighColor(line);
 		view->FillRect(BRect(rect.left, rect.top, rect.right, shoulder));
 		for (int32 row = 1; row <= tip; row++) {
-			view->FillRect(BRect(rect.left + row, shoulder + row, rect.right - row,
-				shoulder + row));
+			view->FillRect(BRect(rect.left + row * u,
+				shoulder + (row - 1) * u + 1, rect.right - row * u,
+				shoulder + row * u));
 		}
 		view->SetHighColor(face);
-		view->FillRect(BRect(rect.left + 1, rect.top + 1, rect.right - 1,
+		view->FillRect(BRect(rect.left + u, rect.top + u, rect.right - u,
 			shoulder));
 		for (int32 row = 1; row < tip; row++) {
-			view->FillRect(BRect(rect.left + row + 1, shoulder + row,
-				rect.right - row - 1, shoulder + row));
+			view->FillRect(BRect(rect.left + (row + 1) * u,
+				shoulder + (row - 1) * u + 1, rect.right - (row + 1) * u,
+				shoulder + row * u));
 		}
 		if (!disabled) {
 			view->SetHighColor(kLavenderLight);
-			view->FillRect(BRect(rect.left + 1, rect.top + 1, rect.right - 1,
-				rect.top + 1));
-			view->FillRect(BRect(rect.left + 1, rect.top + 1, rect.left + 1,
-				shoulder));
+			view->FillRect(BRect(rect.left + u, rect.top + u, rect.right - u,
+				rect.top + 2 * u - 1));
+			view->FillRect(BRect(rect.left + u, rect.top + u,
+				rect.left + 2 * u - 1, shoulder));
 		}
 	} else {
-		const float tip = std::min(floorf((rect.Height() + 1) / 2), 4.0f);
-		const float shoulder = rect.right - tip;
+		const float tip = std::min(floorf((rect.Height() + 1) / 2 / u), 4.0f);
+		const float shoulder = rect.right - tip * u;
 		view->SetHighColor(line);
 		view->FillRect(BRect(rect.left, rect.top, shoulder, rect.bottom));
 		for (int32 column = 1; column <= tip; column++) {
-			view->FillRect(BRect(shoulder + column, rect.top + column,
-				shoulder + column, rect.bottom - column));
+			view->FillRect(BRect(shoulder + (column - 1) * u + 1,
+				rect.top + column * u, shoulder + column * u,
+				rect.bottom - column * u));
 		}
 		view->SetHighColor(face);
-		view->FillRect(BRect(rect.left + 1, rect.top + 1, shoulder,
-			rect.bottom - 1));
+		view->FillRect(BRect(rect.left + u, rect.top + u, shoulder,
+			rect.bottom - u));
 		for (int32 column = 1; column < tip; column++) {
-			view->FillRect(BRect(shoulder + column, rect.top + column + 1,
-				shoulder + column, rect.bottom - column - 1));
+			view->FillRect(BRect(shoulder + (column - 1) * u + 1,
+				rect.top + (column + 1) * u, shoulder + column * u,
+				rect.bottom - (column + 1) * u));
 		}
 	}
 
@@ -1047,27 +1073,36 @@ PlatinumControlLook::DrawTabFrame(BView* view, BRect& rect,
 	view->FillRect(rect);
 
 	if (borderStyle != B_NO_BORDER) {
+		// a pixel high at 100%
 		view->SetHighColor(kBlack);
-		view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+		view->FillRect(BRect(rect.left, rect.bottom - client_ui_unit() + 1,
+			rect.right, rect.bottom));
 	}
 	view->PopState();
 }
 
 
-/*!	A tab's shape, narrowing towards the top. */
+/*!	A tab's shape, narrowing towards the top, its outline and the steps of
+	its slope \a unit pixels across.
+*/
 static void
-draw_tab(BView* view, const BRect& rect, float top, const rgb_color& fill)
+draw_tab(BView* view, const BRect& rect, float top, const rgb_color& fill,
+	float unit)
 {
+	const float u = unit;
+	const float slope = kTabSlope * u;
 	const float height = rect.bottom - top;
 	view->SetHighColor(kBlack);
-	view->FillRect(BRect(rect.left + kTabSlope + 1, top, rect.right - kTabSlope - 1,
-		top));
-	for (float y = top + 1; y <= rect.bottom; y++) {
-		const float inset = kTabSlope - floorf((y - top) * kTabSlope / height);
+	view->FillRect(BRect(rect.left + slope + u, top, rect.right - slope - u,
+		top + u - 1));
+	for (float y = top + u; y <= rect.bottom; y++) {
+		const float inset = (kTabSlope
+			- floorf((floorf((y - top) / u) * u) * kTabSlope / height)) * u;
 		view->SetHighColor(kBlack);
 		view->FillRect(BRect(rect.left + inset, y, rect.right - inset, y));
 		view->SetHighColor(fill);
-		view->FillRect(BRect(rect.left + inset + 1, y, rect.right - inset - 1, y));
+		view->FillRect(BRect(rect.left + inset + u, y, rect.right - inset - u,
+			y));
 	}
 }
 
@@ -1097,18 +1132,19 @@ PlatinumControlLook::DrawActiveTab(BView* view, BRect& rect,
 	view->SetHighColor(base);
 	view->FillRect(rect);
 
-	// joined to the page under it
-	draw_tab(view, rect, rect.top, base);
-	const float inner = rect.top + 1;
+	// joined to the page under it; its lines a pixel wide at 100%
+	const float u = client_ui_unit();
+	draw_tab(view, rect, rect.top, base, u);
+	const float inner = rect.top + u;
 	view->SetHighColor(kWhite);
-	view->FillRect(BRect(rect.left + kTabSlope + 1, inner, rect.right - kTabSlope - 1,
-		inner));
+	view->FillRect(BRect(rect.left + (kTabSlope + 1) * u, inner,
+		rect.right - (kTabSlope + 1) * u, inner + u - 1));
 	view->PopState();
 
-	rect.left += 3;
-	rect.right -= 3;
-	rect.top += 3;
-	rect.bottom -= 1;
+	rect.left += 3 * u;
+	rect.right -= 3 * u;
+	rect.top += 3 * u;
+	rect.bottom -= u;
 }
 
 
@@ -1136,18 +1172,20 @@ PlatinumControlLook::DrawInactiveTab(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 
 	// a little lower than the active one, and behind the page's line
+	const float u = client_ui_unit();
 	view->SetHighColor(base);
 	view->FillRect(rect);
-	draw_tab(view, rect, rect.top + 2, kInactiveTab);
+	draw_tab(view, rect, rect.top + 2 * u, kInactiveTab, u);
 	view->SetHighColor(kBlack);
-	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	view->FillRect(BRect(rect.left, rect.bottom - u + 1, rect.right,
+		rect.bottom));
 
 	view->PopState();
 
-	rect.left += 2;
-	rect.right -= 2;
-	rect.top += 4;
-	rect.bottom -= 2;
+	rect.left += 2 * u;
+	rect.right -= 2 * u;
+	rect.top += 4 * u;
+	rect.bottom -= 2 * u;
 }
 
 
