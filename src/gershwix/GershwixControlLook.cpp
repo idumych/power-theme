@@ -423,24 +423,28 @@ draw_triangle(BView* view, const BRect& rect, int32 direction,
 */
 static void
 draw_ridges(BView* view, const BRect& thumb, const Accent& accent, int32 count,
-	float length, orientation orientation)
+	float length, orientation orientation, float unit = 1)
 {
-	const float span = 2 * count;
+	// each pixel of the 100% drawing a block unit pixels square
+	const float u = unit;
+	const float span = 2 * count * u;
 	if (orientation == B_VERTICAL) {
 		const float x = floorf((thumb.left + thumb.right - length) / 2);
-		float y = floorf((thumb.top + thumb.bottom - span) / 2) + 1;
-		for (int32 i = 0; i < count; i++, y += 2) {
-			fill_line(view, x, y, x, y, accent.ridgeLight);
-			fill_line(view, x + 1, y, x + length - 1, y, accent.ridge);
-			fill_line(view, x + 1, y + 1, x + length, y + 1, accent.ridgeDark);
+		float y = floorf((thumb.top + thumb.bottom - span) / 2) + u;
+		for (int32 i = 0; i < count; i++, y += 2 * u) {
+			fill_line(view, x, y, x + u - 1, y + u - 1, accent.ridgeLight);
+			fill_line(view, x + u, y, x + length - 1, y + u - 1, accent.ridge);
+			fill_line(view, x + u, y + u, x + length + u - 1, y + 2 * u - 1,
+				accent.ridgeDark);
 		}
 	} else {
 		const float y = floorf((thumb.top + thumb.bottom - length) / 2);
-		float x = floorf((thumb.left + thumb.right - span) / 2) + 1;
-		for (int32 i = 0; i < count; i++, x += 2) {
-			fill_line(view, x, y, x, y, accent.ridgeLight);
-			fill_line(view, x, y + 1, x, y + length - 1, accent.ridge);
-			fill_line(view, x + 1, y + 1, x + 1, y + length, accent.ridgeDark);
+		float x = floorf((thumb.left + thumb.right - span) / 2) + u;
+		for (int32 i = 0; i < count; i++, x += 2 * u) {
+			fill_line(view, x, y, x + u - 1, y + u - 1, accent.ridgeLight);
+			fill_line(view, x, y + u, x + u - 1, y + length - 1, accent.ridge);
+			fill_line(view, x + u, y + u, x + 2 * u - 1, y + length + u - 1,
+				accent.ridgeDark);
 		}
 	}
 }
@@ -737,7 +741,7 @@ GershwixControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 */
 static BRect
 draw_menu_field(BView* view, const BRect& shape, uint32 flags,
-	bool popupIndicator)
+	bool popupIndicator, float unit)
 {
 	const bool disabled = (flags & BControlLook::B_DISABLED) != 0;
 	const bool open = (flags & (BControlLook::B_ACTIVATED
@@ -746,23 +750,27 @@ draw_menu_field(BView* view, const BRect& shape, uint32 flags,
 		: open ? kButtonPressed : kButton;
 
 	if (!popupIndicator) {
-		draw_bevel(view, shape, bevel);
+		draw_bevel(view, shape, bevel, true, true, unit);
 		return shape;
 	}
 
 	BRect indicator(shape);
-	indicator.left = indicator.right - kIndicatorWidth + 1;
+	indicator.left = indicator.right - kIndicatorWidth * unit + 1;
 	BRect label(shape);
 	label.right = indicator.left - 1;
-	draw_bevel(view, label, disabled ? kButtonDisabled : kButton, true, false);
-	draw_bevel(view, indicator, bevel, false, true);
+	draw_bevel(view, label, disabled ? kButtonDisabled : kButton, true, false,
+		unit);
+	draw_bevel(view, indicator, bevel, false, true, unit);
 
 	const rgb_color arrows = disabled ? grey(0xa6) : kBlack;
 	const float middle = floorf((indicator.top + indicator.bottom) / 2);
-	BRect arrow(indicator.left + 1, middle - 6, indicator.right - 1, middle - 1);
-	draw_triangle(view, arrow, BControlLook::B_UP_ARROW, arrows, 3.5f, 4);
-	arrow.OffsetBy(0, 7);
-	draw_triangle(view, arrow, BControlLook::B_DOWN_ARROW, arrows, 3.5f, 4);
+	BRect arrow(indicator.left + unit, middle - 6 * unit,
+		indicator.right - unit, middle - unit);
+	draw_triangle(view, arrow, BControlLook::B_UP_ARROW, arrows, 3.5f * unit,
+		4 * unit);
+	arrow.OffsetBy(0, 7 * unit);
+	draw_triangle(view, arrow, BControlLook::B_DOWN_ARROW, arrows,
+		3.5f * unit, 4 * unit);
 	return label;
 }
 
@@ -779,7 +787,8 @@ GershwixControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
-		draw_menu_field(view, rect, flags, true);
+		// its bevels' lines a pixel wide at 100%
+		draw_menu_field(view, rect, flags, true, client_ui_unit());
 		view->PopState();
 	}
 	// Haiku's inset, which the label is laid out in
@@ -800,12 +809,14 @@ GershwixControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	// the bevel goes back out to where the frame would have been
 	const BRect shape(rect.InsetByCopy(-2, -2));
 	view->ClipToRect(shape);
-	const BRect label = draw_menu_field(view, shape, flags, popupIndicator);
+	const float unit = client_ui_unit();
+	const BRect label = draw_menu_field(view, shape, flags, popupIndicator,
+		unit);
 
 	view->PopState();
 
 	if (popupIndicator)
-		rect.right = label.right - 2;
+		rect.right = label.right - 2 * unit;
 }
 
 
@@ -967,7 +978,7 @@ GershwixControlLook::DrawCheckBox(BView* view, BRect& rect,
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
 		const float middle = floorf((r.top + r.bottom) / 2);
 		view->FillRect(BRect(r.left + roundf(size * 0.25f), middle,
-			r.right - roundf(size * 0.25f), middle + 1));
+			r.right - roundf(size * 0.25f), middle + 2 * unit - 1));
 	} else if ((flags & B_ACTIVATED) != 0) {
 		view->SetPenSize(std::max(2.0f, size / 6));
 		view->SetLineMode(B_ROUND_CAP, B_ROUND_JOIN);
@@ -1209,34 +1220,36 @@ GershwixControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	view->PushState();
 
+	// each of the groove's rows unit pixels deep
+	const float u = client_ui_unit();
 	BRect bar(rect);
 	if (orientation == B_HORIZONTAL) {
-		bar.top = floorf((rect.top + rect.bottom) / 2) - 2;
-		bar.bottom = bar.top + kGrooveRows - 1;
+		bar.top = floorf((rect.top + rect.bottom) / 2) - 2 * u;
+		bar.bottom = bar.top + kGrooveRows * u - 1;
 		for (int32 i = 0; i < kGrooveRows; i++) {
-			const float inset = i == 0 || i == kGrooveRows - 1 ? 1 : 0;
-			fill_line(view, bar.left + inset, bar.top + i, bar.right - inset,
-				bar.top + i, kGroove[i]);
+			const float inset = i == 0 || i == kGrooveRows - 1 ? u : 0;
+			fill_line(view, bar.left + inset, bar.top + i * u,
+				bar.right - inset, bar.top + (i + 1) * u - 1, kGroove[i]);
 		}
-		fill_line(view, bar.left + 1, bar.bottom + 1, bar.right - 1,
-			bar.bottom + 1, mix(base, kBlack, 0.12f));
+		fill_line(view, bar.left + u, bar.bottom + 1, bar.right - u,
+			bar.bottom + u, mix(base, kBlack, 0.12f));
 	} else {
-		bar.left = floorf((rect.left + rect.right) / 2) - 2;
-		bar.right = bar.left + kGrooveRows - 1;
+		bar.left = floorf((rect.left + rect.right) / 2) - 2 * u;
+		bar.right = bar.left + kGrooveRows * u - 1;
 		for (int32 i = 0; i < kGrooveRows; i++) {
-			const float inset = i == 0 || i == kGrooveRows - 1 ? 1 : 0;
-			fill_line(view, bar.left + i, bar.top + inset, bar.left + i,
-				bar.bottom - inset, kGroove[i]);
+			const float inset = i == 0 || i == kGrooveRows - 1 ? u : 0;
+			fill_line(view, bar.left + i * u, bar.top + inset,
+				bar.left + (i + 1) * u - 1, bar.bottom - inset, kGroove[i]);
 		}
-		fill_line(view, bar.right + 1, bar.top + 1, bar.right + 1,
-			bar.bottom - 1, mix(base, kBlack, 0.12f));
+		fill_line(view, bar.right + 1, bar.top + u, bar.right + u,
+			bar.bottom - u, mix(base, kBlack, 0.12f));
 	}
 
 	// an application's fill colour, when it has one
 	if (fillColor != base && fillColor != ui_color(B_PANEL_BACKGROUND_COLOR)
 		&& (flags & B_DISABLED) == 0) {
 		view->SetHighColor(fillColor);
-		view->FillRect(bar.InsetByCopy(1, 1));
+		view->FillRect(bar.InsetByCopy(u, u));
 	}
 
 	view->PopState();
@@ -1271,22 +1284,31 @@ GershwixControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	view->PushState();
 
 	const BRect& r = rect;
-	fill_line(view, r.left + 1, r.top, r.right - 1, r.bottom, accent.face);
-	fill_line(view, r.left, r.top + 1, r.right, r.bottom - 1, accent.face);
-	fill_line(view, r.left + 1, r.top, r.right - 1, r.top, accent.light);
-	fill_line(view, r.left, r.top + 1, r.left, r.bottom - 1, accent.light);
-	fill_line(view, r.left + 1, r.top + 1, r.right - 1, r.top + 1, midLight);
-	fill_line(view, r.left + 1, r.top + 1, r.left + 1, r.bottom - 1, midLight);
-	fill_line(view, r.left + 1, r.bottom, r.right - 1, r.bottom, accent.dark);
-	fill_line(view, r.right, r.top + 1, r.right, r.bottom - 1, accent.dark);
-	fill_line(view, r.left + 2, r.bottom - 1, r.right - 1, r.bottom - 1, midDark);
-	fill_line(view, r.right - 1, r.top + 2, r.right - 1, r.bottom - 1, midDark);
+	// each pixel of the 100% drawing a block unit pixels square
+	const float unit = client_ui_unit();
+	const PixelGrid g(r, unit);
+	fill_line(view, g.Left(1), g.Top(0), g.Right(1), g.Bottom(0), accent.face);
+	fill_line(view, g.Left(0), g.Top(1), g.Right(0), g.Bottom(1), accent.face);
+	fill_line(view, g.Left(1), g.Top(0), g.Right(1), g.TopEnd(0),
+		accent.light);
+	fill_line(view, g.Left(0), g.Top(1), g.LeftEnd(0), g.Bottom(1),
+		accent.light);
+	fill_line(view, g.Left(1), g.Top(1), g.Right(1), g.TopEnd(1), midLight);
+	fill_line(view, g.Left(1), g.Top(1), g.LeftEnd(1), g.Bottom(1), midLight);
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(1), g.Bottom(0),
+		accent.dark);
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(1),
+		accent.dark);
+	fill_line(view, g.Left(2), g.BottomStart(1), g.Right(1), g.Bottom(1),
+		midDark);
+	fill_line(view, g.RightStart(1), g.Top(2), g.Right(1), g.Bottom(1),
+		midDark);
 
 	// two ridges, along the direction the knob moves in
 	const float length = floorf((orientation == B_HORIZONTAL
 		? r.Height() : r.Width()) / 2);
 	draw_ridges(view, r, accent, 2, length,
-		orientation == B_HORIZONTAL ? B_HORIZONTAL : B_VERTICAL);
+		orientation == B_HORIZONTAL ? B_HORIZONTAL : B_VERTICAL, unit);
 
 	view->PopState();
 }
@@ -1316,18 +1338,20 @@ GershwixControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 
+	// its sizes in pixels at 100%, times unit
+	const float unit = client_ui_unit();
 	BRect r(rect);
-	r.bottom--;
+	r.bottom -= unit;
 	BPoint points[5];
 	if (orientation == B_HORIZONTAL) {
-		const float tip = std::min(6.0f, floorf(r.Width() / 2));
+		const float tip = std::min(6.0f * unit, floorf(r.Width() / 2));
 		points[0] = BPoint(r.left, r.top);
 		points[1] = BPoint(r.right, r.top);
 		points[2] = BPoint(r.right, r.bottom - tip);
 		points[3] = BPoint((r.left + r.right) / 2, r.bottom);
 		points[4] = BPoint(r.left, r.bottom - tip);
 	} else {
-		const float tip = std::min(6.0f, floorf(r.Height() / 2));
+		const float tip = std::min(6.0f * unit, floorf(r.Height() / 2));
 		points[0] = BPoint(r.left, r.top);
 		points[1] = BPoint(r.left, r.bottom);
 		points[2] = BPoint(r.right - tip, r.bottom);
@@ -1344,8 +1368,9 @@ GershwixControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	for (int32 i = 0; i < 5; i++) {
 		BPoint toward = centre - points[i];
 		const float length = sqrtf(toward.x * toward.x + toward.y * toward.y);
-		inner[i] = length > 0 ? points[i] + BPoint(toward.x / length * 1.4f,
-			toward.y / length * 1.4f) : points[i];
+		inner[i] = length > 0 ? points[i] + BPoint(
+			toward.x / length * 1.4f * unit, toward.y / length * 1.4f * unit)
+			: points[i];
 	}
 	BGradientLinear gradient;
 	gradient.AddColor(accent.light, 0);
@@ -1460,8 +1485,9 @@ GershwixControlLook::DrawTabFrame(BView* view, BRect& rect,
 	view->PushState();
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
 	if (borderStyle != B_NO_BORDER) {
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom,
-			kButton.outline);
+		// a pixel high at 100%
+		fill_line(view, rect.left, rect.bottom - client_ui_unit() + 1,
+			rect.right, rect.bottom, kButton.outline);
 	}
 	view->PopState();
 }
@@ -1488,24 +1514,26 @@ GershwixControlLook::DrawActiveTab(BView* view, BRect& rect,
 		return;
 	}
 
+	// a tab's lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
 		const Bevel& bevel = (flags & B_DISABLED) != 0 ? kButtonDisabled : kButton;
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
 		// the bottom runs on past the tab's edge, out of sight
-		BRect shape(rect.left, rect.top, rect.right, rect.bottom + 4);
-		draw_bevel(view, shape, bevel);
+		BRect shape(rect.left, rect.top, rect.right, rect.bottom + 4 * unit);
+		draw_bevel(view, shape, bevel, true, true, unit);
 		// open to the page: the face goes down over the page's line
-		fill_line(view, rect.left + 3, rect.bottom - 1, rect.right - 3,
-			rect.bottom, bevel.face);
+		fill_line(view, rect.left + 3 * unit, rect.bottom - 2 * unit + 1,
+			rect.right - 3 * unit, rect.bottom, bevel.face);
 		view->PopState();
 	}
 
-	rect.top += 3;
-	rect.bottom -= 1;
-	rect.left += 4;
-	rect.right -= 4;
+	rect.top += 3 * unit;
+	rect.bottom -= unit;
+	rect.left += 4 * unit;
+	rect.right -= 4 * unit;
 }
 
 
@@ -1528,23 +1556,26 @@ GershwixControlLook::DrawInactiveTab(BView* view, BRect& rect,
 		return;
 	}
 
+	// a tab's lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
 		const Bevel flat = { kBackTabLine, mix(grey(kBackTabLine), base,
 			0.4f).red, kBackTabFace, kBackTabFace, kBackTabFace, kBackTabFace };
-		BRect shape(rect.left, rect.top + 2, rect.right, rect.bottom + 4);
-		draw_bevel(view, shape, flat);
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom,
-			kButton.outline);
+		BRect shape(rect.left, rect.top + 2 * unit, rect.right,
+			rect.bottom + 4 * unit);
+		draw_bevel(view, shape, flat, true, true, unit);
+		fill_line(view, rect.left, rect.bottom - unit + 1, rect.right,
+			rect.bottom, kButton.outline);
 		view->PopState();
 	}
 
-	rect.top += 3;
-	rect.bottom -= 1;
-	rect.left += 4;
-	rect.right -= 4;
+	rect.top += 3 * unit;
+	rect.bottom -= unit;
+	rect.left += 4 * unit;
+	rect.right -= 4 * unit;
 }
 
 
