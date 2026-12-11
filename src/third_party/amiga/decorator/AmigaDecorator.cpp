@@ -41,8 +41,10 @@ static const rgb_color kOrange = { 0xff, 0x88, 0x00, 255 };
 
 // The gadgets, a pixel per character: X blue, o white, . black, and a space
 // for nothing. HOTDOG draws Workbench's at twice their size across and down,
-// as a low resolution Amiga screen showed them. Pressed, white turns black,
-// blue orange and black white.
+// as a low resolution Amiga screen showed them, so each pair of columns and
+// rows is one of Workbench's pixels, which is what the user interface scale
+// scales (see _Pixel()). Pressed, white turns black, blue orange and black
+// white.
 static const char* const kCloseGadget[] = {
 	"XXooooooooooooooooooooXX",
 	"XXooooooooooooooooooooXX",
@@ -340,7 +342,7 @@ AmigaDecorator::_DoLayout()
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = (int32)kBorder;
+			fBorderWidth = (int32)_S(kBorder);
 			break;
 	}
 
@@ -365,8 +367,8 @@ AmigaDecorator::_DoLayout()
 
 	if (_HasResizeCorner()) {
 		// the resize gadget, over the frame's corner and the content's
-		fResizeRect.Set(fBorderRect.right - kResizeWidth + 1,
-			fBorderRect.bottom - kResizeHeight + 1, fBorderRect.right,
+		fResizeRect.Set(fBorderRect.right - _S(kResizeWidth) + 1,
+			fBorderRect.bottom - _S(kResizeHeight) + 1, fBorderRect.right,
 			fBorderRect.bottom);
 	} else
 		fResizeRect.Set(0, 0, -1, -1);
@@ -460,11 +462,11 @@ AmigaDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	fDrawingEngine->FillRect(t & invalid,
 		focus ? fFocusTabColor : fNonFocusTabColor);
 
-	const float from = t.left + kBarLeft;
-	const float to = t.right - kBarRight;
+	const float from = t.left + _S(kBarLeft);
+	const float to = t.right - _S(kBarRight);
 	for (int32 i = 0; i < 2; i++) {
-		const BRect stripe(from, t.top + kStripes[i], to,
-			t.top + kStripes[i] + kStripeRows - 1);
+		const BRect stripe(from, t.top + _S(kStripes[i]), to,
+			t.top + _S(kStripes[i] + kStripeRows) - 1);
 		if (stripe.IsValid())
 			fDrawingEngine->FillRect(stripe & invalid, kBlue);
 	}
@@ -472,16 +474,20 @@ AmigaDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	_DrawTitle(tab, t);
 
 	if (!focus) {
-		// white dots over the stripes, from the title to the depth gadgets
+		// white dots over the stripes, from the title to the depth gadgets,
+		// a pixel across and two rows down at 100%
 		const float dotsTo = tab->minimizeRect.IsValid()
-			? tab->minimizeRect.left - 2 : to;
+			? tab->minimizeRect.left - _S(2) : to;
+		const float pixel = _Pixel();
+		const float dot = _S(1);
+		const float spacing = _S(kDotSpacing);
 		for (int32 i = 0; i < 2; i++) {
-			for (int32 row = 0; row < kStripeRows; row++) {
-				const float y = t.top + kStripes[i] + row;
-				const float offset = row < kStripeRows / 2 ? 0 : 2;
-				for (float x = from + offset; x <= dotsTo; x += kDotSpacing) {
-					fDrawingEngine->FillRect(BRect(x, y, x, y) & invalid,
-						kWhite);
+			for (int32 row = 0; row < kStripeRows / 2; row++) {
+				const float y = t.top + _S(kStripes[i]) + row * pixel;
+				const float offset = row == 0 ? 0 : _S(2);
+				for (float x = from + offset; x <= dotsTo; x += spacing) {
+					fDrawingEngine->FillRect(BRect(x, y, x + dot - 1,
+						y + pixel - 1) & invalid, kWhite);
 				}
 			}
 		}
@@ -503,15 +509,15 @@ AmigaDecorator::_TitleRect(const Decorator::Tab* tab) const
 	const float width = fDrawState.Font().StringWidth(tab->truncatedTitle,
 		tab->truncatedTitleLength);
 
-	const float x = t.left + kBarLeft;
-	const float baseline = floorf(t.top + (kTitleHeight + fontHeight.ascent
+	const float x = t.left + _S(kBarLeft);
+	const float baseline = floorf(t.top + (_TitleHeight() + fontHeight.ascent
 		- fontHeight.descent) / 2);
 	return BRect(x, baseline - ceilf(fontHeight.ascent), x + ceilf(width) - 1,
 		baseline);
 }
 
 
-//!	The title in blue on a white patch three pixels wider.
+//!	The title in blue on a white patch three pixels wider at 100%.
 void
 AmigaDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 {
@@ -520,7 +526,7 @@ AmigaDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 	const BRect& t = tab->tabRect;
 
 	if (tab->truncatedTitleLength > 0) {
-		fDrawingEngine->FillRect(BRect(title.left, t.top, title.right + 3,
+		fDrawingEngine->FillRect(BRect(title.left, t.top, title.right + _S(3),
 			t.bottom), focus ? fFocusTabColor : fNonFocusTabColor);
 	}
 	fDrawingEngine->SetDrawingMode(B_OP_OVER);
@@ -651,10 +657,6 @@ AmigaDecorator::_UpdateFont(DesktopSettings& settings)
 	// the titles are plain, as Topaz was, and a utility window's smaller
 	ServerFont font;
 	settings.GetDefaultPlainFont(font);
-	// shortcut: the bar keeps its size at any user interface scale, so the
-	// title keeps to Topaz's 16 pt, which the bar was drawn for; scale the
-	// art to lift this
-	font.SetSize(std::min(font.Size(), 16.0f));
 	if (_IsSmall())
 		font.SetSize(std::max(9.0f, roundf(font.Size() * 11 / 12)));
 
@@ -806,7 +808,7 @@ float
 AmigaDecorator::_TabWidth(const Decorator::Tab* tab) const
 {
 	const char* title = tab->title.String();
-	return kBarLeft + kBarRight + 3 + 8
+	return _S(kBarLeft + kBarRight + 3 + 8)
 		+ ceilf(fDrawState.Font().StringWidth(title, strlen(title)));
 }
 
@@ -832,11 +834,31 @@ AmigaDecorator::_Scale() const
 }
 
 
+/*!	How many pixels across one of Workbench's is: two at 100%, as HOTDOG draws
+	them, and a whole number at the user interface scale, so that the gadgets
+	stay sharp. Where the system has no scale, two whatever the font.
+*/
+float
+AmigaDecorator::_Pixel() const
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(2.0f, roundf(2 * scale)) : 2;
+}
+
+
+//!	\a value, in pixels at 100%, at the size of Workbench's pixels.
+float
+AmigaDecorator::_S(float value) const
+{
+	return roundf(value * _Pixel() / 2);
+}
+
+
 //!	The gadgets are pixels, so the bar keeps their height whatever the font.
 float
 AmigaDecorator::_TitleHeight() const
 {
-	return kTitleHeight;
+	return _S(kTitleHeight);
 }
 
 
@@ -893,22 +915,25 @@ AmigaDecorator::_LayoutTabs()
 
 		// close four pixels in at the left, and the depth gadgets at the right,
 		// their edges overlapping by two, as HOTDOG lays them out
-		tab->closeRect = closable ? BRect(tabLeft + 4, top,
-			tabLeft + 4 + kCloseWidth - 1, top + kGadgetRows - 1)
+		const float closeWidth = _S(kCloseWidth);
+		const float depthWidth = _S(kDepthWidth);
+		const float rows = _S(kGadgetRows);
+		tab->closeRect = closable ? BRect(tabLeft + _S(4), top,
+			tabLeft + _S(4) + closeWidth - 1, top + rows - 1)
 			: BRect(0, 0, -1, -1);
-		const float raiseLeft = tabRight - 2 - kDepthWidth;
+		const float raiseLeft = tabRight - _S(2) - depthWidth;
 		tab->zoomRect = zoomable ? BRect(raiseLeft, top,
-			raiseLeft + kDepthWidth - 1, top + kGadgetRows - 1)
+			raiseLeft + depthWidth - 1, top + rows - 1)
 			: BRect(0, 0, -1, -1);
-		const float lowerLeft = raiseLeft - kDepthWidth + 2;
+		const float lowerLeft = raiseLeft - depthWidth + _S(2);
 		tab->minimizeRect = minimizable ? BRect(lowerLeft, top,
-			lowerLeft + kDepthWidth - 1, top + kGadgetRows - 1)
+			lowerLeft + depthWidth - 1, top + rows - 1)
 			: BRect(0, 0, -1, -1);
 
 		// the title from the close gadget to the depth gadgets
-		const float reserved = kBarLeft;
-		const float room = (tabRight - tabLeft + 1) - kBarLeft - kBarRight - 3;
-		const float taken = kBarLeft + kBarRight + 3;
+		const float reserved = _S(kBarLeft);
+		const float taken = _S(kBarLeft + kBarRight + 3);
+		const float room = (tabRight - tabLeft + 1) - taken;
 
 		tab->tabOffset = (uint32)(tabLeft - fBorderRect.left);
 		tab->textOffset = reserved;
@@ -943,7 +968,9 @@ AmigaDecorator::_DrawResizeCorner()
 
 
 /*!	Sets a gadget's pixels, each row in runs of one colour, from its picture,
-	in the pressed palette when it is held down.
+	in the pressed palette when it is held down. The picture's \a width and
+	\a height are at 100%, two columns and rows to each of Workbench's pixels;
+	each of those is drawn _Pixel() across.
 */
 void
 AmigaDecorator::_DrawGadget(bool direct, BRect rect, const char* const* rows,
@@ -955,17 +982,19 @@ AmigaDecorator::_DrawGadget(bool direct, BRect rect, const char* const* rows,
 	const bool copyToFront = fDrawingEngine->CopyToFrontEnabled();
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
-	for (int32 y = 0; y < height; y++) {
+	const float pixel = _Pixel();
+	for (int32 y = 0; y < height; y += 2) {
 		const char* row = rows[y];
+		const float top = rect.top + y / 2 * pixel;
 		int32 start = 0;
-		for (int32 x = 1; x <= width; x++) {
+		for (int32 x = 2; x <= width; x += 2) {
 			if (x < width && row[x] == row[start])
 				continue;
 			bool draw;
 			const rgb_color& color = gadget_color(row[start], pressed, draw);
 			if (draw) {
-				fDrawingEngine->FillRect(BRect(rect.left + start, rect.top + y,
-					rect.left + x - 1, rect.top + y), color);
+				fDrawingEngine->FillRect(BRect(rect.left + start / 2 * pixel,
+					top, rect.left + x / 2 * pixel - 1, top + pixel - 1), color);
 			}
 			start = x;
 		}

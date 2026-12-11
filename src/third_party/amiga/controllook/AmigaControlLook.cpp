@@ -24,6 +24,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -183,7 +185,8 @@ draw_triangle(BView* view, const BRect& rect, int32 direction,
 
 /*!	A scroll arrow as System 7 drew it, pixel by pixel: an arrowhead on a stem,
 	hollow, twelve pixels wide and ten tall, pointing up; the other directions
-	are turned from it. Pressed, it is filled in.
+	are turned from it. Pressed, it is filled in. Each pixel is a whole number
+	of pixels across at the user interface scale.
 */
 static void
 draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
@@ -206,8 +209,9 @@ draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
 	const int32 columns = 12;
 	const bool across = direction == BControlLook::B_LEFT_ARROW
 		|| direction == BControlLook::B_RIGHT_ARROW;
-	const float width = across ? rows : columns;
-	const float height = across ? columns : rows;
+	const float unit = std::max(1.0f, roundf(client_ui_scale()));
+	const float width = (across ? rows : columns) * unit;
+	const float height = (across ? columns : rows) * unit;
 	const float left = floorf((rect.left + rect.right + 1 - width) / 2);
 	const float top = floorf((rect.top + rect.bottom + 1 - height) / 2);
 
@@ -233,7 +237,8 @@ draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
 					x = column; y = row;
 					break;
 			}
-			view->FillRect(BRect(left + x, top + y, left + x, top + y));
+			view->FillRect(BRect(left + x * unit, top + y * unit,
+				left + x * unit + unit - 1, top + y * unit + unit - 1));
 		}
 	}
 	view->PopState();
@@ -266,7 +271,10 @@ AmigaControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 3 : 2;
+	// the outline is a pixel wide at 100%
+	const float line = isDefault
+		? std::max(1.0f, roundf(client_ui_scale())) : 0;
+	const float inset = 2 + line;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -281,8 +289,10 @@ AmigaControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	if (isDefault) {
 		// a second orange outline round the default button
 		view->SetHighColor((flags & B_DISABLED) != 0 ? kDisabled : kOrange);
-		view->StrokeRect(shape);
-		shape.InsetBy(1, 1);
+		for (int32 i = 0; i < (int32)line; i++) {
+			view->StrokeRect(shape);
+			shape.InsetBy(1, 1);
+		}
 	}
 	draw_button(view, shape, flags);
 
@@ -713,7 +723,7 @@ AmigaControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 AmigaControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 15;
+	return roundf(15 * client_ui_scale());
 }
 
 

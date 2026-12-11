@@ -26,6 +26,7 @@
 #include <View.h>
 
 #include "AmigaOS3ControlArt.h"
+#include "UIScale.h"
 
 
 namespace BPrivate {
@@ -207,7 +208,10 @@ AmigaOS3ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 4 : 2;
+	// the line and the gap inside it are a pixel each at 100%
+	const float line = isDefault
+		? std::max(1.0f, roundf(client_ui_scale())) : 0;
+	const float inset = 2 + 2 * line;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -220,8 +224,9 @@ AmigaOS3ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	BRect shape(rect);
 	if (isDefault) {
 		view->SetHighColor(kBlack);
-		view->StrokeRect(shape);
-		shape.InsetBy(2, 2);
+		for (int32 i = 0; i < (int32)line; i++)
+			view->StrokeRect(shape.InsetByCopy(i, i));
+		shape.InsetBy(2 * line, 2 * line);
 	}
 	draw_art(view, button_art(flags), shape, 4);
 	view->PopState();
