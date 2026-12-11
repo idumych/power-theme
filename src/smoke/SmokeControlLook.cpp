@@ -55,6 +55,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -244,18 +246,19 @@ fill_pixel(BView* view, float x, float y, float size)
 */
 static BRect
 draw_shadowed_outline(BView* view, const BRect& rect, float radius,
-	const rgb_color& background, const rgb_color& outline, uint32 flags)
+	const rgb_color& background, const rgb_color& outline, uint32 flags,
+	float unit = 1)
 {
-	BRect box(rect.left, rect.top, rect.right - 1, rect.bottom - 1);
+	BRect box(rect.left, rect.top, rect.right - unit, rect.bottom - unit);
 
 	view->SetHighColor(background);
 	view->FillRect(rect);
 	view->SetHighColor(shadow_color(background, flags));
-	view->FillRoundRect(box.OffsetByCopy(1, 1), radius, radius);
+	view->FillRoundRect(box.OffsetByCopy(unit, unit), radius, radius);
 	view->SetHighColor(outline);
 	view->FillRoundRect(box, radius, radius);
 
-	return box.InsetByCopy(1, 1);
+	return box.InsetByCopy(unit, unit);
 }
 
 
@@ -617,14 +620,17 @@ SmokeControlLook::DrawCheckBox(BView* view, BRect& rect,
 		floorf(rect.bottom));
 	const rgb_color behind = solid(view->LowColor(), view);
 
+	// the outline and its shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
+
 	view->PushState();
 	view->SetHighColor(shadow_color(behind, flags));
-	view->FillRoundRect(box.OffsetByCopy(1, 1), kCheckBoxRadius,
-		kCheckBoxRadius);
+	view->FillRoundRect(box.OffsetByCopy(unit, unit), kCheckBoxRadius * unit,
+		kCheckBoxRadius * unit);
 	view->SetHighColor(outline_color(flags));
-	view->FillRoundRect(box, kCheckBoxRadius, kCheckBoxRadius);
-	fill_face(view, box.InsetByCopy(1, 1), kCheckBoxRadius - 1, base,
-		flags & ~B_ACTIVATED);
+	view->FillRoundRect(box, kCheckBoxRadius * unit, kCheckBoxRadius * unit);
+	fill_face(view, box.InsetByCopy(unit, unit), (kCheckBoxRadius - 1) * unit,
+		base, flags & ~B_ACTIVATED);
 
 	if ((flags & (B_ACTIVATED | B_PARTIALLY_ACTIVATED)) != 0) {
 		const float size = std::min(box.Width(), box.Height()) + 1;
@@ -719,13 +725,16 @@ SmokeControlLook::DrawRadioButton(BView* view, BRect& rect,
 		floorf(rect.bottom));
 	const rgb_color behind = solid(view->LowColor(), view);
 
+	// the outline and its shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
+
 	view->PushState();
 	view->SetHighColor(shadow_color(behind, flags));
-	view->FillEllipse(box.OffsetByCopy(1, 1));
+	view->FillEllipse(box.OffsetByCopy(unit, unit));
 	view->SetHighColor(outline_color(flags));
 	view->FillEllipse(box);
 
-	BRect inside(box.InsetByCopy(1, 1));
+	BRect inside(box.InsetByCopy(unit, unit));
 	BGradientLinear gradient;
 	if (disabled) {
 		gradient.AddColor(panel_color(), 0);
@@ -749,7 +758,7 @@ SmokeControlLook::DrawRadioButton(BView* view, BRect& rect,
 		view->FillEllipse(dot);
 		view->SetHighColor(disabled ? shift(panel_color(), -24)
 			: ui_color(B_CONTROL_HIGHLIGHT_COLOR));
-		view->FillEllipse(dot.InsetByCopy(1, 1));
+		view->FillEllipse(dot.InsetByCopy(unit, unit));
 	}
 	view->PopState();
 
@@ -1323,24 +1332,27 @@ SmokeControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const rgb_color field = disabled ? panel_color() : base;
 	const rgb_color shade = shift(field, -41);
 
+	// the outline and the shadow line a pixel wide at 100%, and the corners
+	// as much rounder
+	const float unit = client_ui_unit();
+	const float radius = kFieldRadius * unit;
+
 	view->PushState();
 	view->SetHighColor(solid(view->LowColor(), view));
 	view->FillRect(rect);
 	view->SetHighColor(outline);
-	view->FillRoundRect(rect, kFieldRadius, kFieldRadius);
-	BRect inside(rect.InsetByCopy(1, 1));
+	view->FillRoundRect(rect, radius, radius);
+	BRect inside(rect.InsetByCopy(unit, unit));
 	view->SetHighColor(field);
-	view->FillRoundRect(inside, kFieldRadius - 1, kFieldRadius - 1);
+	view->FillRoundRect(inside, radius - unit, radius - unit);
 
-	view->BeginLineArray(2);
-	view->AddLine(BPoint(inside.left + 2, inside.top),
-		BPoint(inside.right - 2, inside.top), shade);
-	view->AddLine(BPoint(inside.left, inside.top + 2),
-		BPoint(inside.left, inside.bottom - 2), shade);
-	view->EndLineArray();
+	const PixelGrid g(inside, unit);
+	view->SetHighColor(shade);
+	view->FillRect(BRect(g.Left(2), g.Top(0), g.Right(2), g.TopEnd(0)));
+	view->FillRect(BRect(g.Left(0), g.Top(2), g.LeftEnd(0), g.Bottom(2)));
 	view->PopState();
 
-	inset_by_borders(rect, 2, borders);
+	inset_by_borders(rect, 2 * unit, borders);
 }
 
 
@@ -1372,20 +1384,32 @@ SmokeControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 		return;
 	}
 
+	// the outline and its shadow are a pixel wide at 100%, and the corners
+	// as much rounder
+	const float unit = client_ui_unit();
+	const float radius = kButtonRadius * unit;
+
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
+		// a line, a pixel wide at 100%, in what the button grows by
+		const float growth = client_default_button_growth();
+		const float line = unit;
 		view->SetHighColor(behind);
 		view->FillRect(rect);
 		view->SetHighColor(outline_color(flags, false));
-		view->StrokeRoundRect(rect, kButtonRadius + 2, kButtonRadius + 2);
-		rect.InsetBy(3, 3);
+		const float ringRadius = radius + growth - unit;
+		for (int32 i = 0; i < (int32)line; i++) {
+			view->StrokeRoundRect(rect.InsetByCopy(i, i), ringRadius - i,
+				ringRadius - i);
+		}
+		rect.InsetBy(growth, growth);
 	}
 
-	const BRect inside = draw_shadowed_outline(view, rect, kButtonRadius,
-		behind, outline_color(flags), flags);
-	fill_face(view, inside, kButtonRadius - 1, base, flags);
+	const BRect inside = draw_shadowed_outline(view, rect, radius,
+		behind, outline_color(flags), flags, unit);
+	fill_face(view, inside, radius - unit, base, flags);
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 
@@ -1409,9 +1433,12 @@ SmokeControlLook::_DrawButtonBackground(BView* view, BRect& rect,
 		view->SetHighColor(solid(view->LowColor(), view));
 		view->FillRect(rect);
 	} else {
-		BRect inside(rect.left - 1, rect.top - 1, rect.right, rect.bottom);
+		// as the frame drew it
+		const float unit = client_ui_unit();
+		BRect inside(rect.left - unit, rect.top - unit, rect.right,
+			rect.bottom);
 		view->ClipToRect(rect);
-		fill_face(view, inside, kButtonRadius - 1, base, flags);
+		fill_face(view, inside, (kButtonRadius - 1) * unit, base, flags);
 	}
 
 	inset_by_borders(rect, 1, borders);

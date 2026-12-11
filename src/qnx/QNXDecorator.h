@@ -112,6 +112,7 @@ private:
 			float				_TabWidth(const Decorator::Tab* tab) const;
 			bool				_IsSmall() const;
 			float				_Scale() const;
+			float				_S(float value) const;
 			float				_TitleHeight() const;
 			float				_ButtonSize() const;
 			float				_ButtonEdge() const;

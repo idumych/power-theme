@@ -20,6 +20,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -51,7 +53,6 @@ static const pattern kStipple = { { 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa,
 static const rgb_color kGroupDark = GREY(0x84);
 
 static const float kButtonRadius = 4;
-static const float kDefaultRadius = 7;
 static const float kIndicatorWidth = 19;
 
 
@@ -63,6 +64,15 @@ fill_line(BView* view, float left, float top, float right, float bottom,
 		return;
 	view->SetHighColor(color);
 	view->FillRect(BRect(left, top, right, bottom));
+}
+
+
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 }
 
 
@@ -83,21 +93,24 @@ line_color(uint32 flags)
 
 
 /*!	A button: white, with a black outline whose corners are rounded. Pressed,
-	it is black, and its label is drawn in white.
+	it is black, and its label is drawn in white. The outline is \a unit
+	pixels wide, and its corners as much rounder.
 */
 static void
-draw_button(BView* view, BRect r, uint32 flags, const rgb_color& background)
+draw_button(BView* view, BRect r, uint32 flags, const rgb_color& background,
+	float unit = 1)
 {
+	const float radius = kButtonRadius * unit;
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 	view->SetHighColor(background);
 	view->FillRect(r);
 	view->SetHighColor(line_color(flags));
-	view->FillRoundRect(r, kButtonRadius, kButtonRadius);
+	view->FillRoundRect(r, radius, radius);
 	view->SetHighColor(is_pressed(flags) ? kPressedFace : kWhite);
-	view->FillRoundRect(r.InsetByCopy(1, 1), kButtonRadius - 1,
-		kButtonRadius - 1);
+	view->FillRoundRect(r.InsetByCopy(unit, unit), radius - unit,
+		radius - unit);
 	view->PopState();
 }
 
@@ -229,7 +242,12 @@ System7ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// the ring fills what a default button grows by, 3 at 100%, and keeps a
+	// pixel of the background inside it
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	// the outline is a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const float inset = 2 * unit + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -245,14 +263,16 @@ System7ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		view->SetHighColor(background);
 		view->FillRect(shape);
+		const float gap = unit;
+		const float radius = kButtonRadius * unit + growth;
 		view->SetHighColor(line_color(flags));
-		view->FillRoundRect(shape, kDefaultRadius, kDefaultRadius);
+		view->FillRoundRect(shape, radius, radius);
 		view->SetHighColor(background);
-		view->FillRoundRect(shape.InsetByCopy(3, 3), kDefaultRadius - 3,
-			kDefaultRadius - 3);
-		shape.InsetBy(4, 4);
+		view->FillRoundRect(shape.InsetByCopy(growth, growth),
+			radius - growth, radius - growth);
+		shape.InsetBy(growth + gap, growth + gap);
 	}
-	draw_button(view, shape, flags, background);
+	draw_button(view, shape, flags, background, unit);
 
 	view->PopState();
 
@@ -521,18 +541,22 @@ System7ControlLook::DrawCheckBox(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// its lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect r(rect);
 	r.bottom = r.top + r.Width();
 	fill_line(view, r.left, r.top, r.right, r.bottom, kWhite);
 	view->SetHighColor(line);
-	view->StrokeRect(r);
+	stroke_rect(view, r, unit);
 	if (down)
-		view->StrokeRect(r.InsetByCopy(1, 1));
+		stroke_rect(view, r.InsetByCopy(unit, unit), unit);
 
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
-		const float middle = floorf((r.top + r.bottom) / 2);
-		fill_line(view, r.left + 3, middle, r.right - 3, middle, line);
+		const float middle = floorf((r.top + r.bottom + 1 - unit) / 2);
+		fill_line(view, r.left + 3 * unit, middle, r.right - 3 * unit,
+			middle + unit - 1, line);
 	} else if ((flags & B_ACTIVATED) != 0) {
+		view->SetPenSize(unit);
 		view->StrokeLine(BPoint(r.left, r.top), BPoint(r.right, r.bottom));
 		view->StrokeLine(BPoint(r.left, r.bottom), BPoint(r.right, r.top));
 	}
@@ -562,7 +586,9 @@ System7ControlLook::DrawRadioButton(BView* view, BRect& rect,
 	view->SetHighColor(line_color(flags));
 	view->FillEllipse(ball);
 	view->SetHighColor(kWhite);
-	view->FillEllipse(ball.InsetByCopy(down ? 2 : 1, down ? 2 : 1));
+	// the outline a pixel wide at 100%, twice that held down
+	const float outline = (down ? 2 : 1) * client_ui_unit();
+	view->FillEllipse(ball.InsetByCopy(outline, outline));
 	if ((flags & B_ACTIVATED) != 0) {
 		view->SetHighColor(line_color(flags));
 		const float inset = roundf((ball.Width() + 1) * 0.3f);
@@ -831,21 +857,23 @@ System7ControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// two lines, each a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
 	}
 
 	view->PushState();
 	const bool disabled = (flags & B_DISABLED) != 0;
 	view->SetHighColor(disabled ? kDisabled : kBlack);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, unit);
 	view->SetHighColor((flags & B_FOCUSED) != 0 && !disabled
 		? ui_color(B_KEYBOARD_NAVIGATION_COLOR) : kWhite);
-	view->StrokeRect(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect.InsetByCopy(unit, unit), unit);
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 

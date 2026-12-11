@@ -22,6 +22,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -76,23 +78,27 @@ mix(rgb_color a, rgb_color b, float amount)
 
 /*!	A rounded rectangle set row by row, so that its corners are crisp steps. */
 static void
-fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color)
+fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
+	// the steps of its corners are unit pixels square
 	view->SetHighColor(color);
-	const int32 rows = (int32)std::min(radius, floorf((rect.Height() + 1) / 2));
+	const int32 rows = (int32)std::min(radius,
+		floorf((rect.Height() + 1) / 2 / unit));
+	const float u = unit;
 	for (int32 row = 0; row < rows; row++) {
-		const float inset = rows - row;
-		view->FillRect(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		view->FillRect(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float inset = (rows - row) * u;
+		view->FillRect(BRect(rect.left + inset, rect.top + row * u,
+			rect.right - inset, rect.top + row * u + u - 1));
+		view->FillRect(BRect(rect.left + inset, rect.bottom - row * u - u + 1,
+			rect.right - inset, rect.bottom - row * u));
 	}
-	if (rect.top + rows <= rect.bottom - rows) {
-		view->FillRect(BRect(rect.left, rect.top + rows, rect.right,
-			rect.bottom - rows));
+	if (rect.top + rows * u <= rect.bottom - rows * u) {
+		view->FillRect(BRect(rect.left, rect.top + rows * u, rect.right,
+			rect.bottom - rows * u));
 	}
 }
 
@@ -102,14 +108,25 @@ fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color)
 */
 static void
 bevel(BView* view, const BRect& rect, const rgb_color& light,
-	const rgb_color& shade)
+	const rgb_color& shade, float unit = 1)
 {
+	// its lines unit pixels wide
+	const PixelGrid g(rect, unit);
 	view->SetHighColor(light);
-	view->FillRect(BRect(rect.left, rect.top, rect.right - 1, rect.top));
-	view->FillRect(BRect(rect.left, rect.top, rect.left, rect.bottom - 1));
+	view->FillRect(BRect(g.Left(0), g.Top(0), g.Right(1), g.TopEnd(0)));
+	view->FillRect(BRect(g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(1)));
 	view->SetHighColor(shade);
-	view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
-	view->FillRect(BRect(rect.right, rect.top, rect.right, rect.bottom));
+	view->FillRect(BRect(g.Left(0), g.BottomStart(0), g.Right(0), g.Bottom(0)));
+	view->FillRect(BRect(g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0)));
+}
+
+
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 }
 
 
@@ -311,7 +328,11 @@ PlatinumControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// what a default button grows by, 3 at 100%
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	// the outline is two pixels wide at 100%
+	const float unit = client_ui_unit();
+	const float inset = 2 * unit + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -324,25 +345,29 @@ PlatinumControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	// a frame that's been split carries its shape on past what's open
 	BRect shape(rect);
 	if ((borders & B_LEFT_BORDER) == 0)
-		shape.left -= kButtonRadius + 1;
+		shape.left -= (kButtonRadius + 1) * unit;
 	if ((borders & B_RIGHT_BORDER) == 0)
-		shape.right += kButtonRadius + 1;
+		shape.right += (kButtonRadius + 1) * unit;
 	if ((borders & B_TOP_BORDER) == 0)
-		shape.top -= kButtonRadius + 1;
+		shape.top -= (kButtonRadius + 1) * unit;
 	if ((borders & B_BOTTOM_BORDER) == 0)
-		shape.bottom += kButtonRadius + 1;
+		shape.bottom += (kButtonRadius + 1) * unit;
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const rgb_color outline = disabled ? kDisabledOutline : kSoftOutline;
 
-	// a default button's thick ring, with the panel showing inside it
+	// a default button's thick ring, two pixels at 100%, with a pixel of the
+	// panel showing inside it
 	if (isDefault) {
-		fill_rounded(view, shape, kButtonRadius + 2, outline);
-		fill_rounded(view, shape.InsetByCopy(2, 2), kButtonRadius, background);
-		shape.InsetBy(3, 3);
+		const float gap = unit;
+		const float ring = std::max(1.0f, growth - gap);
+		fill_rounded(view, shape, kButtonRadius + ring, outline);
+		fill_rounded(view, shape.InsetByCopy(ring, ring), kButtonRadius,
+			background);
+		shape.InsetBy(growth, growth);
 	}
 
-	fill_rounded(view, shape, kButtonRadius, outline);
+	fill_rounded(view, shape, kButtonRadius, outline, unit);
 
 	view->PopState();
 
@@ -382,11 +407,13 @@ PlatinumControlLook::DrawButtonBackground(BView* view, BRect& rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const bool pressed = (flags & (B_ACTIVATED | B_PARTIALLY_ACTIVATED)) != 0;
+	// the bevels' lines are a pixel wide at 100%
+	const float unit = client_ui_unit();
 
 	if (pressed) {
 		view->SetHighColor(kPressedFace);
 		view->FillRect(rect);
-		bevel(view, rect, kPressedLine, kPressedLight);
+		bevel(view, rect, kPressedLine, kPressedLight, unit);
 	} else if (disabled) {
 		view->SetHighColor(kFace);
 		view->FillRect(rect);
@@ -394,15 +421,15 @@ PlatinumControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		view->SetHighColor(kFace);
 		view->FillRect(rect);
 		BRect ring(rect);
-		bevel(view, ring, kWhite, kShade);
-		ring.InsetBy(1, 1);
+		bevel(view, ring, kWhite, kShade, unit);
+		ring.InsetBy(unit, unit);
 		if (ring.IsValid())
-			bevel(view, ring, kFace, kSoftShade);
+			bevel(view, ring, kFace, kSoftShade, unit);
 	}
 
 	view->PopState();
 
-	rect.InsetBy(1, 1);
+	rect.InsetBy(unit, unit);
 }
 
 
@@ -638,13 +665,15 @@ PlatinumControlLook::DrawCheckBox(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// the lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	view->SetHighColor(line);
-	view->StrokeRect(rect);
-	BRect inside = rect.InsetByCopy(1, 1);
+	stroke_rect(view, rect, unit);
+	BRect inside = rect.InsetByCopy(unit, unit);
 	view->SetHighColor(pressed ? kPressedLight : disabled ? kFace : kFace);
 	view->FillRect(inside);
 	if (!disabled && !pressed)
-		bevel(view, inside, kWhite, kSoftShade);
+		bevel(view, inside, kWhite, kSoftShade, unit);
 
 	view->SetHighColor(line);
 	const float size = rect.Width() + 1;
@@ -653,7 +682,7 @@ PlatinumControlLook::DrawCheckBox(BView* view, BRect& rect,
 		view->FillRect(rect.InsetByCopy(roundf(size / 4), roundf(size / 4)));
 	} else if ((flags & B_ACTIVATED) != 0) {
 		// a tick, two pixels thick, reaching a little past the box's top
-		view->SetPenSize(2);
+		view->SetPenSize(2 * unit);
 		view->SetFlags(view->Flags());
 		const float left = rect.left + roundf(size * 0.22f);
 		const float right = rect.right - roundf(size * 0.16f);
@@ -689,7 +718,9 @@ PlatinumControlLook::DrawRadioButton(BView* view, BRect& rect,
 	gradient.SetEnd(rect.RightBottom());
 	view->FillEllipse(rect, gradient);
 	view->SetHighColor(line);
-	view->StrokeEllipse(rect);
+	// the outline a pixel wide at 100%
+	for (int32 i = 0; i < (int32)client_ui_unit(); i++)
+		view->StrokeEllipse(rect.InsetByCopy(i, i));
 
 	if ((flags & B_ACTIVATED) != 0) {
 		const float inset = roundf((rect.Width() + 1) * 0.3f);
@@ -942,8 +973,10 @@ PlatinumControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// two lines, each a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
 	}
 
@@ -952,15 +985,15 @@ PlatinumControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	// sunk in, and lavender when it has the focus
 	if ((flags & B_FOCUSED) != 0) {
 		view->SetHighColor(kLavenderShade);
-		view->StrokeRect(rect);
+		stroke_rect(view, rect, unit);
 	} else
-		bevel(view, rect, kFieldShade, kWhite);
+		bevel(view, rect, kFieldShade, kWhite, unit);
 	view->SetHighColor((flags & B_DISABLED) != 0 ? kDisabledOutline : kBlack);
-	view->StrokeRect(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect.InsetByCopy(unit, unit), unit);
 
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 

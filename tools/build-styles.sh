@@ -35,7 +35,7 @@ done
 
 shim=$here/src/styles/shim
 flags="-O2 -Wall -Wno-multichar -Wno-unused-variable -fPIC -std=gnu++17
-	-I$shim -I$here/src/styles/include
+	-I$shim -I$here/src/styles/include -I$here/src/controllook-kit
 	-Dinstantiate_decor_addon=shim_instantiate_decor_addon"
 build=$(mktemp -d "${TMPDIR:-/tmp}/styles.XXXXXX") || fail "no temporary folder"
 mkdir -p "$dest/decorators" || fail "can't create $dest/decorators"

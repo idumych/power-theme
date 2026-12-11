@@ -21,6 +21,7 @@
 #include <MenuItem.h>
 
 #include "MenuMargins.h"
+#include "UIScale.h"
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
@@ -1172,26 +1173,32 @@ GonxControlLook::_DrawGonxButtonFrame(BView* view, BRect& rect,
 		shadow = (rgb_color){ 0, 0, 0, 50 };
 
 	// the shape sits one pixel in from the top left; the shadow is the same
-	// shape one pixel down and right
-	BRect shape(rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1);
+	// shape one pixel down and right. A default button's pixels are as
+	// many as a pixel at 100% is at the scale; the others leave room for
+	// one only.
+	const float unit = isDefault ? client_ui_unit() : 1;
+	BRect shape(rect.left + unit, rect.top + unit, rect.right - unit,
+		rect.bottom - unit);
 	shape = extend_past_open_sides(shape, borders, kButtonRadius + 4);
 	if (!disabled)
-		fill_rounded(view, shape.OffsetByCopy(1, 1), radius, shadow);
+		fill_rounded(view, shape.OffsetByCopy(unit, unit), radius, shadow);
 	fill_rounded(view, shape, radius, outline);
 
 	if (isDefault) {
 		const rgb_color face = face_color(base, flags, 0.65f);
-		fill_rounded(view, shape.InsetByCopy(2, 2),
-			std::max(0.0f, radius - 2), face);
+		fill_rounded(view, shape.InsetByCopy(2 * unit, 2 * unit),
+			std::max(0.0f, radius - 2 * unit), face);
 
 		// it shades to light blue along the inside of its bottom edge, as
 		// the concept's "Search" button does
 		if (!disabled && (flags & B_ACTIVATED) == 0) {
 			view->SetHighColor(mix(face, kDefaultLight, 0.75f));
-			view->FillRect(BRect(shape.left + 3, shape.bottom - 2,
-				shape.right - 3, shape.bottom - 2));
+			view->FillRect(BRect(shape.left + 3 * unit,
+				shape.bottom - 3 * unit + 1, shape.right - 3 * unit,
+				shape.bottom - 2 * unit));
 		}
-		inset_by_borders(rect, 5, borders);
+		// what it grows by, 3 at 100%, past a normal button's two
+		inset_by_borders(rect, 2 + client_default_button_growth(), borders);
 	} else
 		inset_by_borders(rect, 2, borders);
 

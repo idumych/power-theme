@@ -27,6 +27,7 @@
 #include "DrawingEngine.h"
 #include "DrawState.h"
 #include "PatternHandler.h"
+#include "UIScale.h"
 
 
 // The title bar's edges: light along its top and left, grey along its bottom
@@ -711,6 +712,11 @@ NextDecorator::_IsSmall() const
 float
 NextDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / (_IsSmall() ? 11.0f : 12.0f),
 		1.0f);
 }

@@ -26,6 +26,7 @@
 #include <View.h>
 
 #include "AmigaOS3ControlArt.h"
+#include "UIScale.h"
 
 
 namespace BPrivate {
@@ -35,6 +36,16 @@ static const rgb_color kBlack = { 0, 0, 0, 255 };
 static const rgb_color kWhite = { 255, 255, 255, 255 };
 
 static const float kIndicatorWidth = 18;
+
+
+/*!	How many pixels across one of the pictures' pixels is: a whole number at
+	the user interface scale, so that they stay sharp.
+*/
+static float
+unit()
+{
+	return client_ui_unit();
+}
 
 
 //!	A picture as a bitmap, made once and kept.
@@ -68,7 +79,8 @@ bitmap_for(const Art& art)
 
 /*!	Draws a picture over rect, its corners as they are, its edges stretched
 	along and its middle across, without smoothing: GTK's stretched pixmaps.
-	The borders are the picture's left, right, top and bottom.
+	The borders are the picture's left, right, top and bottom. Each of the
+	corners' and edges' pixels is unit() pixels across.
 */
 static void
 draw_art(BView* view, const Art& art, BRect rect, float left, float right,
@@ -80,18 +92,19 @@ draw_art(BView* view, const Art& art, BRect rect, float left, float right,
 
 	const float w = art.width;
 	const float h = art.height;
+	const float u = unit();
 	// what fits: a rectangle smaller than the borders shrinks them
-	left = std::min(left, floorf((rect.Width() + 1) / 2));
-	right = std::min(right, floorf((rect.Width() + 1) / 2));
-	top = std::min(top, floorf((rect.Height() + 1) / 2));
-	bottom = std::min(bottom, floorf((rect.Height() + 1) / 2));
+	left = std::min(left, floorf((rect.Width() + 1) / 2 / u));
+	right = std::min(right, floorf((rect.Width() + 1) / 2 / u));
+	top = std::min(top, floorf((rect.Height() + 1) / 2 / u));
+	bottom = std::min(bottom, floorf((rect.Height() + 1) / 2 / u));
 
 	const float sx[4] = { 0, left, w - right, w };
 	const float sy[4] = { 0, top, h - bottom, h };
-	const float dx[4] = { rect.left, rect.left + left, rect.right + 1 - right,
-		rect.right + 1 };
-	const float dy[4] = { rect.top, rect.top + top, rect.bottom + 1 - bottom,
-		rect.bottom + 1 };
+	const float dx[4] = { rect.left, rect.left + left * u,
+		rect.right + 1 - right * u, rect.right + 1 };
+	const float dy[4] = { rect.top, rect.top + top * u,
+		rect.bottom + 1 - bottom * u, rect.bottom + 1 };
 
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
@@ -119,35 +132,46 @@ draw_art(BView* view, const Art& art, const BRect& rect, float border)
 }
 
 
-//!	Draws a picture as it is, in the middle of rect.
+//!	Draws a picture in the middle of rect, each pixel unit() across.
 static void
 draw_centred(BView* view, const Art& art, const BRect& rect)
 {
 	BBitmap* bitmap = bitmap_for(art);
 	if (bitmap == NULL)
 		return;
-	const BPoint where(floorf((rect.left + rect.right + 1 - art.width) / 2),
-		floorf((rect.top + rect.bottom + 1 - art.height) / 2));
+	const float u = unit();
+	const float width = art.width * u;
+	const float height = art.height * u;
+	const BPoint where(floorf((rect.left + rect.right + 1 - width) / 2),
+		floorf((rect.top + rect.bottom + 1 - height) / 2));
 	view->PushState();
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-	view->DrawBitmap(bitmap, where);
+	view->DrawBitmap(bitmap, bitmap->Bounds(),
+		BRect(where.x, where.y, where.x + width - 1, where.y + height - 1));
 	view->PopState();
 }
 
 
-//!	Repeats a picture over rect, from its top left corner.
+/*!	Repeats a picture over rect, from its top left corner, each pixel unit()
+	across.
+*/
 static void
 draw_tiled(BView* view, const Art& art, const BRect& rect)
 {
 	BBitmap* bitmap = bitmap_for(art);
 	if (bitmap == NULL || !rect.IsValid())
 		return;
+	const float u = unit();
+	const float width = art.width * u;
+	const float height = art.height * u;
 	view->PushState();
 	view->ClipToRect(rect);
-	for (float y = rect.top; y <= rect.bottom; y += art.height) {
-		for (float x = rect.left; x <= rect.right; x += art.width)
-			view->DrawBitmap(bitmap, BPoint(x, y));
+	for (float y = rect.top; y <= rect.bottom; y += height) {
+		for (float x = rect.left; x <= rect.right; x += width) {
+			view->DrawBitmap(bitmap, bitmap->Bounds(),
+				BRect(x, y, x + width - 1, y + height - 1));
+		}
 	}
 	view->PopState();
 }
@@ -207,7 +231,9 @@ AmigaOS3ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 4 : 2;
+	// the line and the gap inside it are a pixel each at 100%
+	const float line = isDefault ? unit() : 0;
+	const float inset = 2 * unit() + 2 * line;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -220,8 +246,9 @@ AmigaOS3ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	BRect shape(rect);
 	if (isDefault) {
 		view->SetHighColor(kBlack);
-		view->StrokeRect(shape);
-		shape.InsetBy(2, 2);
+		for (int32 i = 0; i < (int32)line; i++)
+			view->StrokeRect(shape.InsetByCopy(i, i));
+		shape.InsetBy(2 * line, 2 * line);
 	}
 	draw_art(view, button_art(flags), shape, 4);
 	view->PopState();
@@ -245,7 +272,7 @@ AmigaOS3ControlLook::DrawButtonBackground(BView* view, BRect& rect,
 	}
 
 	// the frame drew the picture, face and all
-	rect.InsetBy(1, 1);
+	rect.InsetBy(unit(), unit());
 }
 
 
@@ -258,8 +285,8 @@ AmigaOS3ControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 	draw_centred(view, is_pressed(flags) ? kArrowArrowDownActiveCombo
-		: kArrowArrowDownCombo, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom));
+		: kArrowArrowDownCombo, BRect(area.right - 12 * unit(), area.top,
+		area.right - 2 * unit(), area.bottom));
 }
 
 
@@ -331,16 +358,18 @@ AmigaOS3ControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 		rect.InsetByCopy(-2, -2), 4);
 
 	if (popupIndicator) {
+		const float u = unit();
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth + 3;
+		indicator.left = indicator.right - (kIndicatorWidth - 3) * u;
 		// a groove, then the arrow
-		fill(view, BRect(indicator.left, rect.top + 1, indicator.left,
-			rect.bottom - 1), kBlack);
-		fill(view, BRect(indicator.left + 1, rect.top + 1, indicator.left + 1,
-			rect.bottom - 1), kWhite);
+		fill(view, BRect(indicator.left, rect.top + u, indicator.left + u - 1,
+			rect.bottom - u), kBlack);
+		fill(view, BRect(indicator.left + u, rect.top + u,
+			indicator.left + 2 * u - 1, rect.bottom - u), kWhite);
 		draw_centred(view, (flags & (B_ACTIVATED | B_CLICKED)) != 0
 			? kArrowArrowDownActiveCombo : kArrowArrowDownCombo,
-			BRect(indicator.left + 2, rect.top, indicator.right, rect.bottom));
+			BRect(indicator.left + 2 * u, rect.top, indicator.right,
+				rect.bottom));
 		rect.right = indicator.left - 1;
 	}
 
@@ -368,14 +397,15 @@ AmigaOS3ControlLook::DrawMenuBackground(BView* view, BRect& rect,
 
 	draw_art(view, kMenubarMenubar, rect, 3);
 
+	const float inset = 2 * unit();
 	if ((borders & B_LEFT_BORDER) != 0)
-		rect.left += 2;
+		rect.left += inset;
 	if ((borders & B_RIGHT_BORDER) != 0)
-		rect.right -= 2;
+		rect.right -= inset;
 	if ((borders & B_TOP_BORDER) != 0)
-		rect.top += 2;
+		rect.top += inset;
 	if ((borders & B_BOTTOM_BORDER) != 0)
-		rect.bottom -= 2;
+		rect.bottom -= inset;
 }
 
 
@@ -413,8 +443,9 @@ AmigaOS3ControlLook::DrawStatusBar(BView* view, BRect& rect,
 		return;
 
 	draw_art(view, kProgressbarTroughH, rect, 3);
-	if (progressPosition > rect.left + 2) {
-		BRect bar(rect.InsetByCopy(2, 2));
+	const float inset = 2 * unit();
+	if (progressPosition > rect.left + inset) {
+		BRect bar(rect.InsetByCopy(inset, inset));
 		bar.right = std::min(progressPosition, bar.right);
 		if (bar.IsValid())
 			draw_art(view, kProgressbarProgressbarHoriz, bar, 3);
@@ -467,7 +498,9 @@ AmigaOS3ControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(kBlack);
-	view->StrokeRect(rect);
+	// a pixel wide at 100%
+	for (int32 i = 0; i < (int32)unit(); i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 	view->PopState();
 }
 
@@ -543,11 +576,11 @@ AmigaOS3ControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 
 	if (orientation == B_VERTICAL) {
 		draw_art(view, kScrollbarScrollbarVertical, rect, 4);
-		if (rect.Height() > kScrollbarThumbV.height + 4)
+		if (rect.Height() > (kScrollbarThumbV.height + 4) * unit())
 			draw_centred(view, kScrollbarThumbV, rect);
 	} else {
 		draw_art(view, kScrollbarScrollbarHorizontal, rect, 4);
-		if (rect.Width() > kScrollbarThumbH.width + 4)
+		if (rect.Width() > (kScrollbarThumbH.width + 4) * unit())
 			draw_centred(view, kScrollbarThumbH, rect);
 	}
 }
@@ -556,7 +589,8 @@ AmigaOS3ControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 AmigaOS3ControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 16;
+	// as wide as the decorator's resize corner, whose pixels are as big
+	return 16 * unit();
 }
 
 
@@ -582,7 +616,7 @@ AmigaOS3ControlLook::DrawSliderBar(BView* view, BRect rect,
 		&& fillColor.green == fillColor.blue;
 	if (!isGrey && (flags & B_DISABLED) == 0) {
 		view->PushState();
-		fill(view, rect.InsetByCopy(2, 2), fillColor);
+		fill(view, rect.InsetByCopy(2 * unit(), 2 * unit()), fillColor);
 		view->PopState();
 	}
 }
@@ -625,7 +659,7 @@ AmigaOS3ControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 {
 	if (ShouldDraw(view, rect, updateRect))
 		draw_art(view, kEntryEntry, rect, 2);
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit(), 2 * unit());
 }
 
 
@@ -643,26 +677,29 @@ AmigaOS3ControlLook::DrawGroupFrame(BView* view, BRect& rect,
 	}
 
 	draw_art(view, kNotebookNotebook, rect, 8);
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit(), 2 * unit());
 }
 
 
 //	#pragma mark - tabs
 
 
-//!	The page's edge on the tabs' side, as the rectangle's row or column.
+/*!	The page's edge on the tabs' side, as the rectangle's rows or columns, a
+	pixel at 100%.
+*/
 static BRect
 page_edge(const BRect& r, uint32 side)
 {
+	const float u = unit();
 	switch (side) {
 		case BTabView::kBottomSide:
-			return BRect(r.left, r.top, r.right, r.top);
+			return BRect(r.left, r.top, r.right, r.top + u - 1);
 		case BTabView::kLeftSide:
-			return BRect(r.right, r.top, r.right, r.bottom);
+			return BRect(r.right - u + 1, r.top, r.right, r.bottom);
 		case BTabView::kRightSide:
-			return BRect(r.left, r.top, r.left, r.bottom);
+			return BRect(r.left, r.top, r.left + u - 1, r.bottom);
 		default:
-			return BRect(r.left, r.bottom, r.right, r.bottom);
+			return BRect(r.left, r.bottom - u + 1, r.right, r.bottom);
 	}
 }
 
@@ -688,26 +725,27 @@ AmigaOS3ControlLook::DrawTabFrame(BView* view, BRect& rect,
 static void
 inset_tab(BRect& rect, uint32 side)
 {
+	const float u = unit();
 	switch (side) {
 		case BTabView::kBottomSide:
-			rect.InsetBy(4, 0);
-			rect.top += 1;
-			rect.bottom -= 3;
+			rect.InsetBy(4 * u, 0);
+			rect.top += u;
+			rect.bottom -= 3 * u;
 			break;
 		case BTabView::kLeftSide:
-			rect.InsetBy(0, 4);
-			rect.left += 3;
-			rect.right -= 1;
+			rect.InsetBy(0, 4 * u);
+			rect.left += 3 * u;
+			rect.right -= u;
 			break;
 		case BTabView::kRightSide:
-			rect.InsetBy(0, 4);
-			rect.left += 1;
-			rect.right -= 3;
+			rect.InsetBy(0, 4 * u);
+			rect.left += u;
+			rect.right -= 3 * u;
 			break;
 		default:
-			rect.InsetBy(4, 0);
-			rect.top += 3;
-			rect.bottom -= 1;
+			rect.InsetBy(4 * u, 0);
+			rect.top += 3 * u;
+			rect.bottom -= u;
 			break;
 	}
 }
@@ -735,18 +773,19 @@ draw_tab(BView* view, const BRect& rect, uint32 side, bool chosen)
 	BRect shape(rect);
 	// one behind the chosen tab is lower, and sits on the page's edge
 	if (!chosen) {
+		const float lower = 2 * unit();
 		switch (side) {
 			case BTabView::kBottomSide:
-				shape.bottom -= 2;
+				shape.bottom -= lower;
 				break;
 			case BTabView::kLeftSide:
-				shape.left += 2;
+				shape.left += lower;
 				break;
 			case BTabView::kRightSide:
-				shape.right -= 2;
+				shape.right -= lower;
 				break;
 			default:
-				shape.top += 2;
+				shape.top += lower;
 				break;
 		}
 	}

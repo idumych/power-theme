@@ -36,6 +36,7 @@
 #include "DrawingEngine.h"
 #include "DrawState.h"
 #include "PatternHandler.h"
+#include "UIScale.h"
 
 
 //#define DEBUG_DECORATOR
@@ -371,8 +372,9 @@ ReactionaryDecorator::_DoLayout()
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
 	if (fBorderWidth > 1) {
-		const float knob = roundf(kResizeKnobSize
-			* std::max(fDrawState.Font().Size() / 12.0f, 1.0f));
+		const float knob = roundf(kResizeKnobSize * (decorator_ui_scale() > 0
+			? decorator_ui_scale()
+			: std::max(fDrawState.Font().Size() / 12.0f, 1.0f)));
 		fResizeRect.Set(fBottomBorder.right - knob,
 			fBottomBorder.bottom - knob, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -823,7 +825,9 @@ ReactionaryDecorator::Geometry
 ReactionaryDecorator::_Geometry() const
 {
 	const bool small = _IsSmall();
-	const float scale = std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+	// Renku: the user interface scale, which the system fonts follow
+	const float scale = decorator_ui_scale() > 0 ? decorator_ui_scale()
+		: std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
 
 	font_height fontHeight;
 	fDrawState.Font().GetHeight(fontHeight);

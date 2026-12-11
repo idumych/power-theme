@@ -29,6 +29,7 @@
 #include "PatternHandler.h"
 
 #include "PlatinumButtons.h"
+#include "UIScale.h"
 
 
 #define GREY(level) { level, level, level, 255 }
@@ -912,6 +913,11 @@ PlatinumDecorator::_IsSmall() const
 float
 PlatinumDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
 }
 

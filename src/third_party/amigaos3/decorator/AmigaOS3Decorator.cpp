@@ -31,11 +31,13 @@
 #include "PatternHandler.h"
 
 #include "AmigaOS3WindowArt.h"
+#include "UIScale.h"
 
 
 // the bar's pieces, left to right: the frame's corner, the close gadget, the
 // title's left edge (a groove after the close gadget), the title, a dark line
-// before the zoom and depth gadgets, and the frame's other corner
+// before the zoom and depth gadgets, and the frame's other corner; in pixels
+// at 100%, each of which is _Pixel() across at the user interface scale
 static const float kTitleHeight = 16;
 static const float kCloseLeft = 4;
 static const float kTitleLeft = 30;
@@ -163,7 +165,8 @@ AmigaOS3Decorator::RegionAt(BPoint where, int32& tabIndex) const
 	if (region != REGION_NONE)
 		return region;
 
-	if (_HasResizeCorner() && fResizeRect.Contains(where))
+	if (_HasResizeCorner() && (fResizeRect.Contains(where)
+			|| _ResizeCornerRect().Contains(where)))
 		return REGION_RIGHT_BOTTOM_CORNER;
 
 	if (fLeftBorder.Contains(where))
@@ -221,7 +224,7 @@ AmigaOS3Decorator::_DoLayout()
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = (int32)kBorder;
+			fBorderWidth = (int32)_S(kBorder);
 			break;
 	}
 
@@ -246,8 +249,8 @@ AmigaOS3Decorator::_DoLayout()
 
 	if (_HasResizeCorner()) {
 		// the frame's bottom right corner
-		fResizeRect.Set(fBorderRect.right - kCorner + 1,
-			fBorderRect.bottom - kCorner + 1, fBorderRect.right,
+		fResizeRect.Set(fBorderRect.right - _S(kCorner) + 1,
+			fBorderRect.bottom - _S(kCorner) + 1, fBorderRect.right,
 			fBorderRect.bottom);
 	} else
 		fResizeRect.Set(0, 0, -1, -1);
@@ -309,10 +312,13 @@ AmigaOS3Decorator::_DrawFrame(BRect rect)
 
 	if (fTopTab->look != B_BORDERED_WINDOW_LOOK) {
 		const BRect& r = fBorderRect;
+		const float corner = _S(kCorner);
 		_Draw(focus ? kBottomLeftActive : kBottomLeftInactive,
-			BPoint(r.left, r.bottom - kCorner + 1), rect);
+			BPoint(r.left, r.bottom - corner + 1), rect);
 		_Draw(focus ? kBottomRightActive : kBottomRightInactive,
-			BPoint(r.right - kCorner + 1, r.bottom - kCorner + 1), rect);
+			BPoint(r.right - corner + 1, r.bottom - corner + 1), rect);
+		if (_HasResizeCorner() && rect.Intersects(_ResizeCornerRect()))
+			_DrawResizeCorner();
 	}
 }
 
@@ -342,25 +348,29 @@ AmigaOS3Decorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 		return;
 
 	const bool focus = IsFocus(tab);
-	const float line = t.right - kRightEnd - 2 * kGadgetWidth;
+	const float gadgetsLeft = t.right - _S(kRightEnd + 2 * kGadgetWidth) + 1;
+	const float line = gadgetsLeft - _S(1);
+	const float groove = t.left + _S(kTitleLeft - 12);
 
 	_Draw(focus ? kTopLeftActive : kTopLeftInactive, t.LeftTop(), invalid);
-	_Draw(focus ? kTitle2Active : kTitle2Inactive,
-		BPoint(t.left + kTitleLeft - 12, t.top), invalid);
+	_Draw(focus ? kTitle2Active : kTitle2Inactive, BPoint(groove, t.top),
+		invalid);
 	_Repeat(focus ? kTitle3Active : kTitle3Inactive,
-		BRect(t.left + kTitleLeft, t.top, line - 1, t.bottom), true, invalid);
+		BRect(t.left + _S(kTitleLeft), t.top, line - 1, t.bottom), true,
+		invalid);
 	_Draw(focus ? kTitle4Active : kTitle4Inactive, BPoint(line, t.top),
 		invalid);
 	_Draw(focus ? kTopRightActive : kTopRightInactive,
-		BPoint(t.right - kRightEnd + 1, t.top), invalid);
+		BPoint(t.right - _S(kRightEnd) + 1, t.top), invalid);
 	// where a window lacks a gadget, the bar goes on
 	if (!tab->closeRect.IsValid()) {
 		_Repeat(focus ? kTitle3Active : kTitle3Inactive,
-			BRect(t.left + kCloseLeft, t.top, t.left + kTitleLeft - 13,
-				t.bottom), true, invalid);
+			BRect(t.left + _S(kCloseLeft), t.top, groove - 1, t.bottom), true,
+			invalid);
 	}
 	if (!tab->zoomRect.IsValid() || !tab->minimizeRect.IsValid()) {
-		const BRect gadgets(line + 1, t.top, t.right - kRightEnd, t.bottom);
+		const BRect gadgets(gadgetsLeft, t.top, t.right - _S(kRightEnd),
+			t.bottom);
 		_Repeat(focus ? kTitle3Active : kTitle3Inactive, gadgets, true, invalid);
 	}
 
@@ -381,9 +391,9 @@ AmigaOS3Decorator::_TitleRect(const Decorator::Tab* tab) const
 	const float width = fDrawState.Font().StringWidth(tab->truncatedTitle,
 		tab->truncatedTitleLength);
 
-	const float x = t.left + kTitleLeft;
-	const float baseline = floorf(t.top + (kTitleHeight + fontHeight.ascent
-		- fontHeight.descent) / 2 + kTitleOffset);
+	const float x = t.left + _S(kTitleLeft);
+	const float baseline = floorf(t.top + (_TitleHeight() + fontHeight.ascent
+		- fontHeight.descent) / 2 + _S(kTitleOffset));
 	return BRect(x, baseline - ceilf(fontHeight.ascent), x + ceilf(width) - 1,
 		baseline);
 }
@@ -638,8 +648,10 @@ AmigaOS3Decorator::_GetFootprint(BRegion* region)
 
 	if (fTitleBarRect.IsValid())
 		region->Include(fTitleBarRect);
+	// the resize handle reaches into the content further than its picture,
+	// which is on the frame; only the scroll bars' corner is drawn there
 	if (_HasResizeCorner())
-		region->Include(fResizeRect);
+		region->Include(_ResizeCornerRect());
 }
 
 
@@ -673,7 +685,7 @@ float
 AmigaOS3Decorator::_TabWidth(const Decorator::Tab* tab) const
 {
 	const char* title = tab->title.String();
-	return kTitleLeft + 8 + 1 + 2 * kGadgetWidth + kRightEnd
+	return _S(kTitleLeft + 8 + 1 + 2 * kGadgetWidth + kRightEnd)
 		+ ceilf(fDrawState.Font().StringWidth(title, strlen(title)));
 }
 
@@ -689,8 +701,33 @@ AmigaOS3Decorator::_IsSmall() const
 float
 AmigaOS3Decorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / (_IsSmall() ? 11.0f : 12.0f),
 		1.0f);
+}
+
+
+/*!	How many pixels across one of the pictures' is: a whole number at the user
+	interface scale, so that they stay sharp; one where the system has no
+	scale, whatever the font.
+*/
+float
+AmigaOS3Decorator::_Pixel() const
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1;
+}
+
+
+//!	\a value, in pixels at 100%, at the size of the pictures' pixels.
+float
+AmigaOS3Decorator::_S(float value) const
+{
+	return value * _Pixel();
 }
 
 
@@ -698,7 +735,7 @@ AmigaOS3Decorator::_Scale() const
 float
 AmigaOS3Decorator::_TitleHeight() const
 {
-	return kTitleHeight;
+	return _S(kTitleHeight);
 }
 
 
@@ -754,20 +791,24 @@ AmigaOS3Decorator::_LayoutTabs()
 		const bool minimizable = (tab->flags & B_NOT_MINIMIZABLE) == 0;
 
 		// close after the frame's corner, and zoom and depth before the other
-		const float gadgetsLeft = tabRight - kRightEnd - 2 * kGadgetWidth + 1;
-		tab->closeRect = closable ? BRect(tabLeft + kCloseLeft, top,
-			tabLeft + kCloseLeft + 13, top + kTitleHeight - 1)
+		const float gadgetWidth = _S(kGadgetWidth);
+		const float gadgetsLeft = tabRight - _S(kRightEnd) - 2 * gadgetWidth
+			+ 1;
+		const float closeLeft = tabLeft + _S(kCloseLeft);
+		tab->closeRect = closable ? BRect(closeLeft, top,
+			closeLeft + _S(14) - 1, top + height - 1)
 			: BRect(0, 0, -1, -1);
 		tab->zoomRect = zoomable ? BRect(gadgetsLeft, top,
-			gadgetsLeft + kGadgetWidth - 1, top + kTitleHeight - 1)
+			gadgetsLeft + gadgetWidth - 1, top + height - 1)
 			: BRect(0, 0, -1, -1);
-		tab->minimizeRect = minimizable ? BRect(gadgetsLeft + kGadgetWidth, top,
-			gadgetsLeft + 2 * kGadgetWidth - 1, top + kTitleHeight - 1)
+		tab->minimizeRect = minimizable ? BRect(gadgetsLeft + gadgetWidth, top,
+			gadgetsLeft + 2 * gadgetWidth - 1, top + height - 1)
 			: BRect(0, 0, -1, -1);
 
 		// the title from the groove to the dark line before the gadgets
-		const float reserved = kTitleLeft;
-		const float taken = kTitleLeft + 8 + 1 + 2 * kGadgetWidth + kRightEnd;
+		const float reserved = _S(kTitleLeft);
+		const float taken = _S(kTitleLeft + 8 + 1 + 2 * kGadgetWidth
+			+ kRightEnd);
 		const float room = (tabRight - tabLeft + 1) - taken;
 
 		tab->tabOffset = (uint32)(tabLeft - fBorderRect.left);
@@ -793,24 +834,38 @@ AmigaOS3Decorator::_LayoutTabs()
 }
 
 
-/*!	The content's corner where the scroll bars meet, as wide as one: a raised
-	grey square with the resize grip in it.
+/*!	The content's corner where the scroll bars meet, as wide as one. The
+	control look's scroll bars have pixels as big as the pictures', and so
+	does this.
 */
+BRect
+AmigaOS3Decorator::_ResizeCornerRect() const
+{
+	return BRect(fFrame.right - _S(kScrollBarWidth) + 1,
+		fFrame.bottom - _S(kScrollBarWidth) + 1, fFrame.right, fFrame.bottom);
+}
+
+
+//!	A raised grey square in the content's corner, with the resize grip in it.
 void
 AmigaOS3Decorator::_DrawResizeCorner()
 {
-	const BRect corner(fFrame.right - kScrollBarWidth + 1,
-		fFrame.bottom - kScrollBarWidth + 1, fFrame.right, fFrame.bottom);
+	const float pixel = _Pixel();
+	const BRect corner = _ResizeCornerRect();
 	const rgb_color face = { 0xb5, 0xb5, 0xb5, 255 };
 	const rgb_color white = { 0xff, 0xff, 0xff, 255 };
 	const rgb_color black = { 0x00, 0x00, 0x00, 255 };
 	fDrawingEngine->FillRect(corner, face);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(), white);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(), white);
-	fDrawingEngine->StrokeLine(corner.LeftBottom(), corner.RightBottom(), black);
-	fDrawingEngine->StrokeLine(corner.RightTop(), corner.RightBottom(), black);
-	_Draw(kResizer, BPoint(corner.right - kResizer.width,
-		corner.bottom - kResizer.height), corner);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top, corner.right,
+		corner.top + pixel - 1), white);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top,
+		corner.left + pixel - 1, corner.bottom), white);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.bottom - pixel + 1,
+		corner.right, corner.bottom), black);
+	fDrawingEngine->FillRect(BRect(corner.right - pixel + 1, corner.top,
+		corner.right, corner.bottom), black);
+	_Draw(kResizer, BPoint(corner.right - _S(kResizer.width + 1) + 1,
+		corner.bottom - _S(kResizer.height + 1) + 1), corner);
 }
 
 
@@ -828,19 +883,23 @@ AmigaOS3Decorator::_DrawGadget(bool direct, BRect rect, const Art& art)
 
 
 /*!	Sets a picture's pixels at where, those inside clip, each row in runs of
-	one colour; transparent pixels are left alone.
+	one colour; transparent pixels are left alone. Each pixel is \a size
+	across, or _Pixel() if that is 0.
 */
 void
-AmigaOS3Decorator::_Draw(const Art& art, BPoint where, const BRect& clip)
+AmigaOS3Decorator::_Draw(const Art& art, BPoint where, const BRect& clip,
+	float size)
 {
-	const BRect area(where.x, where.y, where.x + art.width - 1,
-		where.y + art.height - 1);
+	if (size <= 0)
+		size = _Pixel();
+	const BRect area(where.x, where.y, where.x + art.width * size - 1,
+		where.y + art.height * size - 1);
 	if (!area.Intersects(clip))
 		return;
 
 	for (int32 y = 0; y < art.height; y++) {
-		const float rowY = where.y + y;
-		if (rowY < clip.top || rowY > clip.bottom)
+		const float rowY = where.y + y * size;
+		if (rowY + size - 1 < clip.top || rowY > clip.bottom)
 			continue;
 		const uint32* row = art.pixels + y * art.width;
 		int32 start = 0;
@@ -851,8 +910,8 @@ AmigaOS3Decorator::_Draw(const Art& art, BPoint where, const BRect& clip)
 			if ((pixel >> 24) >= 128) {
 				const rgb_color color = { (uint8)(pixel >> 16),
 					(uint8)(pixel >> 8), (uint8)pixel, 255 };
-				const BRect run = BRect(where.x + start, rowY, where.x + x - 1,
-					rowY) & clip;
+				const BRect run = BRect(where.x + start * size, rowY,
+					where.x + x * size - 1, rowY + size - 1) & clip;
 				if (run.IsValid())
 					fDrawingEngine->FillRect(run, color);
 			}
@@ -864,7 +923,8 @@ AmigaOS3Decorator::_Draw(const Art& art, BPoint where, const BRect& clip)
 
 /*!	Fills area, as much of it as is inside clip, with a picture a pixel tall or
 	wide repeated along it: across, its rows run along the area from its top,
-	as along a bar; otherwise its columns run down it from its left.
+	as along a bar; otherwise its columns run down it from its left. Each row
+	or column is _Pixel() deep.
 */
 void
 AmigaOS3Decorator::_Repeat(const Art& art, const BRect& area, bool across,
@@ -873,14 +933,16 @@ AmigaOS3Decorator::_Repeat(const Art& art, const BRect& area, bool across,
 	if (!area.IsValid() || !clip.IsValid())
 		return;
 
+	const float size = _Pixel();
 	const int32 count = across ? art.height : art.width;
 	for (int32 i = 0; i < count; i++) {
 		const uint32 pixel = art.pixels[i];
 		const rgb_color color = { (uint8)(pixel >> 16), (uint8)(pixel >> 8),
 			(uint8)pixel, 255 };
+		const float from = (across ? area.top : area.left) + i * size;
 		const BRect line = (across
-			? BRect(area.left, area.top + i, area.right, area.top + i)
-			: BRect(area.left + i, area.top, area.left + i, area.bottom))
+			? BRect(area.left, from, area.right, from + size - 1)
+			: BRect(from, area.top, from + size - 1, area.bottom))
 			& area & clip;
 		if (line.IsValid())
 			fDrawingEngine->FillRect(line, color);

@@ -29,6 +29,7 @@
 #include "PatternHandler.h"
 
 #include "ExposeButtons.h"
+#include "UIScale.h"
 
 
 static const rgb_color kOutline = { 0x2b, 0x2b, 0x2b, 255 };
@@ -830,6 +831,11 @@ ExposeDecorator::_IsSmall() const
 float
 ExposeDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
 }
 

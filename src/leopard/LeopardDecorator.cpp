@@ -28,6 +28,7 @@
 #include "PatternHandler.h"
 
 #include "LeopardButtons.h"
+#include "UIScale.h"
 
 
 #define GREY(level) { level, level, level, 255 }
@@ -778,6 +779,11 @@ LeopardDecorator::_IsSmall() const
 float
 LeopardDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / (_IsSmall() ? 11.0f : 12.0f),
 		1.0f);
 }
