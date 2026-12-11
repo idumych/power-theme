@@ -144,26 +144,30 @@ corner_inset(float radius, int32 row)
 
 
 /*!	A rounded rectangle set row by row, so its corners come out as crisp
-	pixel steps like Dano's rather than anti-aliased.
+	pixel steps like Dano's rather than anti-aliased. Each step is \a unit
+	pixels square, and \a radius counts them.
 */
 static void
-fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color)
+fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
+	const float u = unit;
 	view->SetHighColor(color);
-	const int32 rows = (int32)std::min(radius, floorf((rect.Height() + 1) / 2));
+	const int32 rows = (int32)std::min(radius,
+		floorf((rect.Height() + 1) / 2 / u));
 	for (int32 row = 0; row < rows; row++) {
-		const float inset = corner_inset(radius, row);
-		view->FillRect(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		view->FillRect(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float inset = corner_inset(radius, row) * u;
+		view->FillRect(BRect(rect.left + inset, rect.top + row * u,
+			rect.right - inset, rect.top + row * u + u - 1));
+		view->FillRect(BRect(rect.left + inset, rect.bottom - row * u - u + 1,
+			rect.right - inset, rect.bottom - row * u));
 	}
-	if (rect.top + rows <= rect.bottom - rows) {
-		view->FillRect(BRect(rect.left, rect.top + rows, rect.right,
-			rect.bottom - rows));
+	if (rect.top + rows * u <= rect.bottom - rows * u) {
+		view->FillRect(BRect(rect.left, rect.top + rows * u, rect.right,
+			rect.bottom - rows * u));
 	}
 }
 
@@ -262,7 +266,8 @@ GonxControlLook::DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		client_ui_unit());
 }
 
 
@@ -273,7 +278,8 @@ GonxControlLook::DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		client_ui_unit());
 }
 
 
@@ -285,7 +291,8 @@ GonxControlLook::DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		client_ui_unit());
 }
 
 
@@ -319,12 +326,14 @@ GonxControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 		return;
 
 	const BRect face(rect);
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	const float unit = client_ui_unit();
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		unit);
 
 	// same split as Haiku's look, so labels stay where they were
 	rect.right -= ComposeSpacing(B_USE_ITEM_SPACING);
 	_DrawIndicator(view, BRect(rect.right + 1, face.top, face.right,
-		face.bottom), face, base, flags, B_DOWN_ARROW);
+		face.bottom), face, base, flags, B_DOWN_ARROW, true, unit);
 }
 
 
@@ -602,7 +611,10 @@ GonxControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	}
 	if ((flags & B_DISABLED) != 0)
 		shadow = background;
-	_DrawFrame(view, rect, background, background, shadow, shadow, borders);
+	// each line a pixel wide at 100%
+	const int32 unit = (int32)client_ui_unit();
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, background, background, shadow, shadow, borders);
 
 	// the border itself, a little softer than a button's
 	rgb_color border = mix(border_color(base, flags), base, 0.25f);
@@ -612,7 +624,8 @@ GonxControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 		if ((flags & B_INVALID) != 0)
 			border = ui_color(B_FAILURE_COLOR);
 	}
-	_DrawFrame(view, rect, border, border, border, border, borders);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, border, border, border, border, borders);
 
 	view->SetDrawingMode(oldMode);
 }
@@ -626,14 +639,18 @@ GonxControlLook::DrawCheckBox(BView* view, BRect& rect,
 		return;
 
 	const bool disabled = (flags & B_DISABLED) != 0;
+	// each line a pixel wide at 100%
+	const int32 unit = (int32)client_ui_unit();
 
 	const rgb_color shadow = disabled ? base : shadow_color(base);
-	_DrawFrame(view, rect, base, base, shadow, shadow);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, base, base, shadow, shadow);
 
 	rgb_color border = border_color(base, flags & ~B_ACTIVATED);
 	if (!disabled && (flags & B_FOCUSED) != 0)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-	_DrawFrame(view, rect, border, border, border, border);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, border, border, border, border);
 
 	rgb_color fill = kWhite;
 	if (disabled)
@@ -681,13 +698,15 @@ GonxControlLook::DrawRadioButton(BView* view, BRect& rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 
+	// its ring and shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect circle(rect);
-	circle.right -= 1;
-	circle.bottom -= 1;
+	circle.right -= unit;
+	circle.bottom -= unit;
 
 	if (!disabled) {
 		view->SetHighColor(shadow_color(base));
-		view->FillEllipse(circle.OffsetByCopy(1, 1));
+		view->FillEllipse(circle.OffsetByCopy(unit, unit));
 	}
 
 	rgb_color border = border_color(base, flags & ~B_ACTIVATED);
@@ -696,7 +715,7 @@ GonxControlLook::DrawRadioButton(BView* view, BRect& rect,
 	view->SetHighColor(border);
 	view->FillEllipse(circle);
 
-	circle.InsetBy(1, 1);
+	circle.InsetBy(unit, unit);
 	view->SetHighColor(disabled ? mix(kWhite, base, 0.5f) : kWhite);
 	view->FillEllipse(circle);
 
@@ -709,7 +728,7 @@ GonxControlLook::DrawRadioButton(BView* view, BRect& rect,
 	view->GetFont(&font);
 	const float inset = roundf(font.Size() / 4);
 	view->SetHighColor(disabled ? mix(kMark, base, 0.55f) : kMark);
-	view->FillEllipse(circle.InsetByCopy(inset - 1, inset - 1));
+	view->FillEllipse(circle.InsetByCopy(inset - unit, inset - unit));
 }
 
 
@@ -1159,11 +1178,15 @@ GonxControlLook::_DrawGonxButtonFrame(BView* view, BRect& rect,
 	if (!rect.IsValid())
 		return;
 
+	// each pixel of the 100% drawing a block unit pixels square
+	const float unit = client_ui_unit();
+
 	if (is_flat(flags)) {
-		_DrawFrame(view, rect, background, background, background,
-			background, borders);
-		_DrawFrame(view, rect, background, background, background,
-			background, borders);
+		// the room the outline and the row round it take
+		for (int32 i = 0; i < 2 * (int32)unit; i++) {
+			_DrawFrame(view, rect, background, background, background,
+				background, borders);
+		}
 		return;
 	}
 
@@ -1193,21 +1216,20 @@ GonxControlLook::_DrawGonxButtonFrame(BView* view, BRect& rect,
 		shadow = (rgb_color){ 0, 0, 0, 50 };
 
 	// the shape sits one pixel in from the top left; the shadow is the same
-	// shape one pixel down and right. A default button's pixels are as
-	// many as a pixel at 100% is at the scale; the others leave room for
-	// one only.
-	const float unit = isDefault ? client_ui_unit() : 1;
+	// shape one pixel down and right
 	BRect shape(rect.left + unit, rect.top + unit, rect.right - unit,
 		rect.bottom - unit);
-	shape = extend_past_open_sides(shape, borders, kButtonRadius + 4);
-	if (!disabled)
-		fill_rounded(view, shape.OffsetByCopy(unit, unit), radius, shadow);
-	fill_rounded(view, shape, radius, outline);
+	shape = extend_past_open_sides(shape, borders, (kButtonRadius + 4) * unit);
+	if (!disabled) {
+		fill_rounded(view, shape.OffsetByCopy(unit, unit), radius, shadow,
+			unit);
+	}
+	fill_rounded(view, shape, radius, outline, unit);
 
 	if (isDefault) {
 		const rgb_color face = face_color(base, flags, 0.65f);
 		fill_rounded(view, shape.InsetByCopy(2 * unit, 2 * unit),
-			std::max(0.0f, radius - 2 * unit), face);
+			std::max(0.0f, radius - 2), face, unit);
 
 		// it shades to light blue along the inside of its bottom edge, as
 		// the concept's "Search" button does
@@ -1218,9 +1240,10 @@ GonxControlLook::_DrawGonxButtonFrame(BView* view, BRect& rect,
 				shape.bottom - 2 * unit));
 		}
 		// what it grows by, 3 at 100%, past a normal button's two
-		inset_by_borders(rect, 2 + client_default_button_growth(), borders);
+		inset_by_borders(rect, 2 * unit + client_default_button_growth(),
+			borders);
 	} else
-		inset_by_borders(rect, 2, borders);
+		inset_by_borders(rect, 2 * unit, borders);
 
 	view->PopState();
 }
@@ -1247,10 +1270,10 @@ GonxControlLook::_FitButtonHeight(BView* view, BRect& rect, uint32 flags,
 	const float textHeight = ceilf(fontHeight.ascent + fontHeight.descent);
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
 
-	// Gonx's sizes at the user interface scale; a default button's rows
-	// round it are as many pixels as one at 100% (see _DrawGonxButtonFrame())
+	// Gonx's sizes at the user interface scale; the rows round it are as
+	// many pixels as one at 100% (see _DrawGonxButtonFrame())
 	const float scale = client_ui_scale();
-	const float rows = isDefault ? client_ui_unit() : 1;
+	const float rows = client_ui_unit();
 
 	// what BButton::_ValidatePreferredSize() would pick, give or take
 	const float automatic = std::max(ceilf(textHeight * 1.8f),

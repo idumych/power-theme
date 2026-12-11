@@ -182,6 +182,15 @@ pixel(BView* view, float x, float y, const rgb_color& color)
 }
 
 
+//!	A pixel of a 100% drawing, a block \a unit pixels square at (\a x, \a y).
+static void
+block(BView* view, float x, float y, float unit, const rgb_color& color)
+{
+	view->SetHighColor(color);
+	view->FillRect(BRect(x, y, x + unit - 1, y + unit - 1));
+}
+
+
 /*!	A rectangle with its corners cut in crisp steps: \a cut pixels off the first
 	row, one fewer off the next, and so on.
 */
@@ -610,11 +619,13 @@ DanoControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	const BRect segment(rect.right + 1, face.top, face.right, face.bottom);
 	view->SetHighColor(disabled ? face_color(flags) : kAccent);
 	view->FillRect(segment);
+	// the divider a pixel wide at 100%, as the outline is
+	const float unit = client_ui_unit();
 	view->SetHighColor(outline_color(flags));
-	view->FillRect(BRect(segment.left, segment.top, segment.left,
+	view->FillRect(BRect(segment.left, segment.top, segment.left + unit - 1,
 		segment.bottom));
 	BRect arrow(segment);
-	arrow.left++;
+	arrow.left += unit;
 	_DrawTriangle(view, arrow, B_DOWN_ARROW,
 		disabled ? kDisabledLine : kWhite, disabled ? kDisabledLine : kWhite);
 	view->PopState();
@@ -910,33 +921,38 @@ DanoControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	view->PushState();
 
 	// the black line, then a grey one along the top and left that the white
-	// field shows inside; the right and bottom go straight to the field
-	_DrawFrame(view, rect, outline, outline, outline, outline, borders);
+	// field shows inside; the right and bottom go straight to the field.
+	// Each is a pixel wide at 100%.
+	const int32 unit = (int32)client_ui_unit();
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, outline, outline, outline, outline, borders);
 	const rgb_color inner = disabled ? base : kFieldInner;
 	const rgb_color field = disabled ? base
 		: ui_color(B_DOCUMENT_BACKGROUND_COLOR);
-	_DrawFrame(view, rect, inner, inner, field, field, borders);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, inner, inner, field, field, borders);
 
 	// softened corners
 	if (borders == B_ALL_BORDERS) {
 		const rgb_color corner = disabled ? mix(kDisabledLine, base, 0.5f)
 			: kCorner;
-		pixel(view, outer.left, outer.top, base);
-		pixel(view, outer.right, outer.top, base);
-		pixel(view, outer.left, outer.bottom, base);
-		pixel(view, outer.right, outer.bottom, base);
-		pixel(view, outer.left + 1, outer.top, corner);
-		pixel(view, outer.left, outer.top + 1, corner);
-		pixel(view, outer.right - 1, outer.top, corner);
-		pixel(view, outer.right, outer.top + 1, corner);
-		pixel(view, outer.left + 1, outer.bottom, corner);
-		pixel(view, outer.left, outer.bottom - 1, corner);
-		pixel(view, outer.right - 1, outer.bottom, corner);
-		pixel(view, outer.right, outer.bottom - 1, corner);
-		pixel(view, outer.left + 1, outer.top + 1, outline);
-		pixel(view, outer.right - 1, outer.top + 1, outline);
-		pixel(view, outer.left + 1, outer.bottom - 1, outline);
-		pixel(view, outer.right - 1, outer.bottom - 1, outline);
+		const PixelGrid g(outer, unit);
+		block(view, g.Left(0), g.Top(0), unit, base);
+		block(view, g.RightStart(0), g.Top(0), unit, base);
+		block(view, g.Left(0), g.BottomStart(0), unit, base);
+		block(view, g.RightStart(0), g.BottomStart(0), unit, base);
+		block(view, g.Left(1), g.Top(0), unit, corner);
+		block(view, g.Left(0), g.Top(1), unit, corner);
+		block(view, g.RightStart(1), g.Top(0), unit, corner);
+		block(view, g.RightStart(0), g.Top(1), unit, corner);
+		block(view, g.Left(1), g.BottomStart(0), unit, corner);
+		block(view, g.Left(0), g.BottomStart(1), unit, corner);
+		block(view, g.RightStart(1), g.BottomStart(0), unit, corner);
+		block(view, g.RightStart(0), g.BottomStart(1), unit, corner);
+		block(view, g.Left(1), g.Top(1), unit, outline);
+		block(view, g.RightStart(1), g.Top(1), unit, outline);
+		block(view, g.Left(1), g.BottomStart(1), unit, outline);
+		block(view, g.RightStart(1), g.BottomStart(1), unit, outline);
 	}
 
 	view->PopState();
@@ -952,7 +968,9 @@ DanoControlLook::DrawCheckBox(BView* view, BRect& rect,
 
 	view->PushState();
 
-	const int32 scale = mark_scale(rect.Width() + 1, 10);
+	// whole units, as at 100%
+	const int32 unit = (int32)client_ui_unit();
+	const int32 scale = mark_scale((rect.Width() + 1) / unit, 10) * unit;
 	const float left = rect.left + floorf((rect.Width() + 1 - 10 * scale) / 2);
 	const float top = rect.top + floorf((rect.Height() + 1 - 10 * scale) / 2);
 
@@ -981,7 +999,9 @@ DanoControlLook::DrawRadioButton(BView* view, BRect& rect,
 
 	view->PushState();
 
-	const int32 scale = mark_scale(rect.Width() + 1, 11);
+	// whole units, as at 100%
+	const int32 unit = (int32)client_ui_unit();
+	const int32 scale = mark_scale((rect.Width() + 1) / unit, 11) * unit;
 	const float left = rect.left + floorf((rect.Width() + 1 - 11 * scale) / 2);
 	const float top = rect.top + floorf((rect.Height() + 1 - 11 * scale) / 2);
 
@@ -1663,11 +1683,15 @@ DanoControlLook::_DrawDanoButtonFrame(BView* view, BRect& rect,
 	if (!rect.IsValid())
 		return;
 
+	// each pixel of the 100% drawing a block unit pixels square
+	const float unit = client_ui_unit();
+
 	if (is_flat(flags)) {
-		_DrawFrame(view, rect, background, background, background,
-			background, borders);
-		_DrawFrame(view, rect, background, background, background,
-			background, borders);
+		// the room the outline and the row round it take
+		for (int32 i = 0; i < 2 * (int32)unit; i++) {
+			_DrawFrame(view, rect, background, background, background,
+				background, borders);
+		}
 		return;
 	}
 
@@ -1692,39 +1716,38 @@ DanoControlLook::_DrawDanoButtonFrame(BView* view, BRect& rect,
 		: kCorner;
 
 	if (isDefault) {
-		// the plate's line and shadows are a pixel wide at 100%, and it
-		// reaches out at each end by twice what the button grows by
-		const float unit = client_ui_unit();
+		// the plate reaches out at each end by twice what the button grows by
 		const float growth = client_default_button_growth();
-		const BRect plate = extend_past_open_sides(rect, borders, 8);
-		fill_cut(view, plate, (int32)(2 * unit),
-			disabled ? kDisabledLine : kBlack);
-		fill_cut(view, plate.InsetByCopy(unit, unit), (int32)unit,
-			disabled ? mix(kAccent, background, 0.6f) : kAccent);
+		const BRect plate = extend_past_open_sides(rect, borders, 8 * unit);
+		fill_cut(view, plate, 2, disabled ? kDisabledLine : kBlack, unit);
+		fill_cut(view, plate.InsetByCopy(unit, unit), 1,
+			disabled ? mix(kAccent, background, 0.6f) : kAccent, unit);
 
 		BRect box(rect.left + 2 * growth, rect.top + 2 * unit,
 			rect.right - 2 * growth, rect.bottom - 2 * unit);
-		box = extend_past_open_sides(box, borders, 8);
+		box = extend_past_open_sides(box, borders, 8 * unit);
 		if (!disabled) {
-			fill_cut(view, box.OffsetByCopy(2 * unit, unit), 2, kAccentFar);
-			fill_cut(view, box.OffsetByCopy(unit, unit), 2, kAccentNear);
+			fill_cut(view, box.OffsetByCopy(2 * unit, unit), 2, kAccentFar,
+				unit);
+			fill_cut(view, box.OffsetByCopy(unit, unit), 2, kAccentNear, unit);
 		}
-		draw_plate(view, box, outline, face, kAccentFar);
+		draw_plate(view, box, outline, face, kAccentFar, unit);
 		inset_by_borders(rect, 2 * unit + growth, borders);
 	} else {
-		BRect box(rect.left, rect.top + 2, rect.right - 2, rect.bottom - 2);
-		box = extend_past_open_sides(box, borders, 8);
+		BRect box(rect.left, rect.top + 2 * unit, rect.right - 2 * unit,
+			rect.bottom - 2 * unit);
+		box = extend_past_open_sides(box, borders, 8 * unit);
 		if (!disabled)
-			draw_shadow(view, box, kShadowNear, kShadowFar);
-		draw_plate(view, box, outline, face, corner);
+			draw_shadow(view, box, kShadowNear, kShadowFar, unit);
+		draw_plate(view, box, outline, face, corner, unit);
 
 		// the same room for the label as Haiku's, centred in the outline
 		rect = box;
-		rect.left -= 1;
-		rect.right += 1;
-		inset_by_borders(rect, 2, borders);
-		rect.top = std::min(rect.top, box.top + 1);
-		rect.bottom = std::max(rect.bottom, box.bottom - 1);
+		rect.left -= unit;
+		rect.right += unit;
+		inset_by_borders(rect, 2 * unit, borders);
+		rect.top = std::min(rect.top, box.top + unit);
+		rect.bottom = std::max(rect.bottom, box.bottom - unit);
 	}
 
 	view->PopState();
@@ -1749,10 +1772,10 @@ DanoControlLook::_FitButtonHeight(BView* view, BRect& rect, uint32 flags,
 	const float textHeight = ceilf(fontHeight.ascent + fontHeight.descent);
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
 
-	// Dano's sizes at the user interface scale; a default button's rows
-	// round it are as many pixels as one at 100% (see _DrawDanoButtonFrame())
+	// Dano's sizes at the user interface scale; the rows round it are as
+	// many pixels as one at 100% (see _DrawDanoButtonFrame())
 	const float scale = client_ui_scale();
-	const float rows = isDefault ? client_ui_unit() : 1;
+	const float rows = client_ui_unit();
 
 	// what BButton::_ValidatePreferredSize() would pick, give or take
 	const float automatic = std::max(ceilf(textHeight * 1.8f),
@@ -1789,7 +1812,7 @@ DanoControlLook::_DrawFace(BView* view, BRect& rect, const rgb_color& base,
 
 	view->SetHighColor(face_color(flags));
 	view->FillRect(rect);
-	inset_by_borders(rect, 1, borders);
+	inset_by_borders(rect, client_ui_unit(), borders);
 }
 
 
