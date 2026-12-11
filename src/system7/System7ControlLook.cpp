@@ -20,6 +20,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -229,7 +231,10 @@ System7ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// the ring fills what a default button grows by, 3 at 100%, and keeps a
+	// pixel of the background inside it
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	const float inset = 2 + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -245,12 +250,14 @@ System7ControlLook::DrawButtonFrame(BView* view, BRect& rect,
 		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		view->SetHighColor(background);
 		view->FillRect(shape);
+		const float gap = std::max(1.0f, roundf(client_ui_scale()));
+		const float radius = kDefaultRadius - 3 + growth;
 		view->SetHighColor(line_color(flags));
-		view->FillRoundRect(shape, kDefaultRadius, kDefaultRadius);
+		view->FillRoundRect(shape, radius, radius);
 		view->SetHighColor(background);
-		view->FillRoundRect(shape.InsetByCopy(3, 3), kDefaultRadius - 3,
-			kDefaultRadius - 3);
-		shape.InsetBy(4, 4);
+		view->FillRoundRect(shape.InsetByCopy(growth, growth),
+			radius - growth, radius - growth);
+		shape.InsetBy(growth + gap, growth + gap);
 	}
 	draw_button(view, shape, flags, background);
 

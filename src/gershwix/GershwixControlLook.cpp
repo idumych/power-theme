@@ -568,7 +568,10 @@ GershwixControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// the ring fills what a default button grows by, 3 at 100%: a dark line
+	// and a grey band
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	const float inset = 2 + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -581,16 +584,19 @@ GershwixControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	BRect shape(rect);
 	if (isDefault) {
 		const bool disabled = (flags & B_DISABLED) != 0;
+		const float line = std::max(1.0f, roundf(client_ui_scale()));
+		const float radius = growth + 1;
 		view->SetDrawingMode(B_OP_ALPHA);
 		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 		view->SetHighColor(disabled ? grey(0xb0) : grey(0x55));
-		view->FillRoundRect(shape, 4, 4);
+		view->FillRoundRect(shape, radius, radius);
 		view->SetHighColor(disabled ? grey(0xdd) : grey(0xa6));
-		view->FillRoundRect(shape.InsetByCopy(1, 1), 3, 3);
+		view->FillRoundRect(shape.InsetByCopy(line, line), radius - line,
+			radius - line);
 		view->SetHighColor(background);
-		view->FillRect(shape.InsetByCopy(3, 3));
+		view->FillRect(shape.InsetByCopy(growth, growth));
 		view->SetDrawingMode(B_OP_COPY);
-		shape.InsetBy(3, 3);
+		shape.InsetBy(growth, growth);
 	}
 
 	draw_bevel(view, shape, button_bevel(flags),

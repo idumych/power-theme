@@ -22,6 +22,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -311,7 +313,9 @@ PlatinumControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// what a default button grows by, 3 at 100%
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	const float inset = 2 + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -335,11 +339,15 @@ PlatinumControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const rgb_color outline = disabled ? kDisabledOutline : kSoftOutline;
 
-	// a default button's thick ring, with the panel showing inside it
+	// a default button's thick ring, two pixels at 100%, with a pixel of the
+	// panel showing inside it
 	if (isDefault) {
-		fill_rounded(view, shape, kButtonRadius + 2, outline);
-		fill_rounded(view, shape.InsetByCopy(2, 2), kButtonRadius, background);
-		shape.InsetBy(3, 3);
+		const float gap = std::max(1.0f, roundf(client_ui_scale()));
+		const float ring = std::max(1.0f, growth - gap);
+		fill_rounded(view, shape, kButtonRadius + ring, outline);
+		fill_rounded(view, shape.InsetByCopy(ring, ring), kButtonRadius,
+			background);
+		shape.InsetBy(growth, growth);
 	}
 
 	fill_rounded(view, shape, kButtonRadius, outline);

@@ -11,7 +11,10 @@
 
 
 #include <dlfcn.h>
+#include <math.h>
 #include <stddef.h>
+
+#include <algorithm>
 
 
 //! In an application: the scale, 1 where the system has none.
@@ -22,6 +25,18 @@ client_ui_scale()
 	static const ui_scale_function sFunction
 		= (ui_scale_function)dlsym(RTLD_DEFAULT, "_Z8ui_scalev");
 	return sFunction != NULL ? sFunction() : 1.0f;
+}
+
+
+/*!	In an application: how far a default button reaches out past the others
+	on each side, 3 pixels at 100%. BButton::MakeDefault() grows a button
+	without a layout by this, and Renku's frame insets give it to one with a
+	layout.
+*/
+static inline float
+client_default_button_growth()
+{
+	return std::max(1.0f, roundf(3 * client_ui_scale()));
 }
 
 

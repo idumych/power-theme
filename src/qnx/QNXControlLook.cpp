@@ -316,7 +316,8 @@ QNXControlLook::~QNXControlLook()
 
 
 /*!	The button's sunk panel and its dark outline; the background draws the
-	face. A default button's outline is two pixels wide.
+	face. A default button's outline is two pixels wide at 100%, each of them
+	scaled.
 */
 void
 QNXControlLook::DrawButtonFrame(BView* view, BRect& rect,
@@ -324,7 +325,8 @@ QNXControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 4 : 3;
+	const float outline = isDefault ? 2 * unit() : 1;
+	const float inset = 2 + outline;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -343,9 +345,8 @@ QNXControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	draw_sink(view, r);
 	r.InsetBy(1, 1);
 	view->SetHighColor(outline_color(flags));
-	view->StrokeRect(r);
-	if (isDefault)
-		view->StrokeRect(r.InsetByCopy(1, 1));
+	for (int32 i = 0; i < (int32)outline; i++)
+		view->StrokeRect(r.InsetByCopy(i, i));
 
 	view->PopState();
 

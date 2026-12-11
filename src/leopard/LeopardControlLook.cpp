@@ -474,7 +474,9 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// what a default button grows by, 3 at 100%
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	const float inset = 2 + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -485,8 +487,7 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 
 	BRect shape(rect);
-	if (isDefault)
-		shape.InsetBy(3, 3);
+	shape.InsetBy(growth, growth);
 	// room for the shadow below
 	shape.bottom--;
 

@@ -55,6 +55,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -1373,11 +1375,18 @@ SmokeControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 	}
 
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
+		// a line, a pixel wide at 100%, in what the button grows by
+		const float growth = client_default_button_growth();
+		const float line = std::max(1.0f, roundf(client_ui_scale()));
 		view->SetHighColor(behind);
 		view->FillRect(rect);
 		view->SetHighColor(outline_color(flags, false));
-		view->StrokeRoundRect(rect, kButtonRadius + 2, kButtonRadius + 2);
-		rect.InsetBy(3, 3);
+		const float radius = kButtonRadius + growth - 1;
+		for (int32 i = 0; i < (int32)line; i++) {
+			view->StrokeRoundRect(rect.InsetByCopy(i, i), radius - i,
+				radius - i);
+		}
+		rect.InsetBy(growth, growth);
 	}
 
 	const BRect inside = draw_shadowed_outline(view, rect, kButtonRadius,

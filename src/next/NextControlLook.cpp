@@ -443,7 +443,10 @@ NextControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 3 : 2;
+	// the line is a pixel wide at 100%
+	const float line = isDefault
+		? std::max(1.0f, roundf(client_ui_scale())) : 0;
+	const float inset = 2 + line;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -456,8 +459,10 @@ NextControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	BRect shape(rect);
 	if (isDefault) {
 		view->SetHighColor((flags & B_DISABLED) != 0 ? grey(0x80) : kBlack);
-		view->StrokeRect(shape);
-		shape.InsetBy(1, 1);
+		for (int32 i = 0; i < (int32)line; i++) {
+			view->StrokeRect(shape);
+			shape.InsetBy(1, 1);
+		}
 	}
 	draw_button(view, shape, flags);
 

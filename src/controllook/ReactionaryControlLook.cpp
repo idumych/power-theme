@@ -30,6 +30,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -1306,9 +1308,14 @@ ReactionaryControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 	}
 
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
-		draw_bevel(view, rect, behind, behind, borders);
-		draw_bevel(view, rect, behind, behind, borders);
-		draw_bevel(view, rect, kBlack, kBlack, borders);
+		// in what the button grows by, 3 at 100%: the background, then a
+		// black line a pixel wide at 100%
+		const float growth = client_default_button_growth();
+		const float line = std::max(1.0f, roundf(client_ui_scale()));
+		for (int32 i = 0; i < (int32)(growth - line); i++)
+			draw_bevel(view, rect, behind, behind, borders);
+		for (int32 i = 0; i < (int32)line; i++)
+			draw_bevel(view, rect, kBlack, kBlack, borders);
 	}
 
 	if (pressed) {
