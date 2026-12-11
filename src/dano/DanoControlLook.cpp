@@ -186,23 +186,26 @@ pixel(BView* view, float x, float y, const rgb_color& color)
 	row, one fewer off the next, and so on.
 */
 static void
-fill_cut(BView* view, BRect rect, int32 cut, const rgb_color& color)
+fill_cut(BView* view, BRect rect, int32 cut, const rgb_color& color,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
+	// each step unit pixels square
+	const float u = unit;
 	view->SetHighColor(color);
-	cut = std::min(cut, (int32)floorf((rect.Height() + 1) / 2));
+	cut = std::min(cut, (int32)floorf((rect.Height() + 1) / 2 / u));
 	for (int32 row = 0; row < cut; row++) {
-		const float inset = cut - row;
-		view->FillRect(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		view->FillRect(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float inset = (cut - row) * u;
+		view->FillRect(BRect(rect.left + inset, rect.top + row * u,
+			rect.right - inset, rect.top + row * u + u - 1));
+		view->FillRect(BRect(rect.left + inset, rect.bottom - row * u - u + 1,
+			rect.right - inset, rect.bottom - row * u));
 	}
-	if (rect.top + cut <= rect.bottom - cut) {
-		view->FillRect(BRect(rect.left, rect.top + cut, rect.right,
-			rect.bottom - cut));
+	if (rect.top + cut * u <= rect.bottom - cut * u) {
+		view->FillRect(BRect(rect.left, rect.top + cut * u, rect.right,
+			rect.bottom - cut * u));
 	}
 }
 
@@ -212,27 +215,35 @@ fill_cut(BView* view, BRect rect, int32 cut, const rgb_color& color)
 */
 static void
 draw_plate(BView* view, BRect box, const rgb_color& outline,
-	const rgb_color& fill, const rgb_color& corner)
+	const rgb_color& fill, const rgb_color& corner, float unit = 1)
 {
-	fill_cut(view, box, 2, outline);
-	fill_cut(view, box.InsetByCopy(1, 1), 1, fill);
+	// each of its pixels at 100% a block unit pixels square
+	fill_cut(view, box, 2, outline, unit);
+	fill_cut(view, box.InsetByCopy(unit, unit), 1, fill, unit);
 
-	pixel(view, box.left + 1, box.top, corner);
-	pixel(view, box.left, box.top + 1, corner);
-	pixel(view, box.right - 1, box.top, corner);
-	pixel(view, box.right, box.top + 1, corner);
-	pixel(view, box.left + 1, box.bottom, corner);
-	pixel(view, box.left, box.bottom - 1, corner);
-	pixel(view, box.right - 1, box.bottom, corner);
-	pixel(view, box.right, box.bottom - 1, corner);
+	const PixelGrid g(box, unit);
+	view->SetHighColor(corner);
+	view->FillRect(BRect(g.Left(1), g.Top(0), g.LeftEnd(1), g.TopEnd(0)));
+	view->FillRect(BRect(g.Left(0), g.Top(1), g.LeftEnd(0), g.TopEnd(1)));
+	view->FillRect(BRect(g.RightStart(1), g.Top(0), g.Right(1), g.TopEnd(0)));
+	view->FillRect(BRect(g.RightStart(0), g.Top(1), g.Right(0), g.TopEnd(1)));
+	view->FillRect(BRect(g.Left(1), g.BottomStart(0), g.LeftEnd(1),
+		g.Bottom(0)));
+	view->FillRect(BRect(g.Left(0), g.BottomStart(1), g.LeftEnd(0),
+		g.Bottom(1)));
+	view->FillRect(BRect(g.RightStart(1), g.BottomStart(0), g.Right(1),
+		g.Bottom(0)));
+	view->FillRect(BRect(g.RightStart(0), g.BottomStart(1), g.Right(0),
+		g.Bottom(1)));
 }
 
 
 static void
-draw_shadow(BView* view, BRect box, const rgb_color& near, const rgb_color& far)
+draw_shadow(BView* view, BRect box, const rgb_color& near, const rgb_color& far,
+	float unit = 1)
 {
-	fill_cut(view, box.OffsetByCopy(2, 2), 2, far);
-	fill_cut(view, box.OffsetByCopy(1, 1), 2, near);
+	fill_cut(view, box.OffsetByCopy(2 * unit, 2 * unit), 2, far, unit);
+	fill_cut(view, box.OffsetByCopy(unit, unit), 2, near, unit);
 }
 
 
@@ -734,12 +745,15 @@ BRect
 DanoControlLook::_DrawMenuFieldBox(BView* view, BMenuBar* menuBar, BRect bar,
 	const rgb_color& background, uint32 flags)
 {
+	// each of its pixels at 100% a block unit pixels square
+	const float u = client_ui_unit();
+
 	// where the item's text ends, and whether it has an arrow: the difference
 	// between the item margins
 	float right = bar.right;
 	if (BMenuItem* item = menuBar->ItemAt(0)) {
 		right = std::min(bar.right,
-			bar.left + floorf(item->Frame().right) + 3);
+			bar.left + floorf(item->Frame().right) + 3 * u);
 	}
 	MenuMargins menu(menuBar);
 	float left, top, padRight, bottom;
@@ -749,7 +763,8 @@ DanoControlLook::_DrawMenuFieldBox(BView* view, BMenuBar* menuBar, BRect bar,
 	font_height fontHeight;
 	menuBar->GetFontHeight(&fontHeight);
 	const float height = std::max(
-		ceilf(fontHeight.ascent + fontHeight.descent) + 2, 19.0f);
+		ceilf(fontHeight.ascent + fontHeight.descent) + 2 * u,
+		roundf(19 * client_ui_scale()));
 	const float middle = floorf((bar.top + bar.bottom + 1) / 2);
 	const BRect box(bar.left, middle - floorf(height / 2), right - 1,
 		middle - floorf(height / 2) + height - 1);
@@ -758,34 +773,36 @@ DanoControlLook::_DrawMenuFieldBox(BView* view, BMenuBar* menuBar, BRect bar,
 
 	view->PushState();
 	if (!disabled)
-		draw_shadow(view, box, kShadowNear, kShadowFar);
+		draw_shadow(view, box, kShadowNear, kShadowFar, u);
 	draw_plate(view, box, outline_color(flags & ~B_ACTIVATED), background,
-		disabled ? mix(kDisabledLine, background, 0.5f) : kCorner);
+		disabled ? mix(kDisabledLine, background, 0.5f) : kCorner, u);
 
-	BRect face = box.InsetByCopy(1, 1);
+	BRect face = box.InsetByCopy(u, u);
 	if (arrow) {
-		const float tabWidth = 9;
+		const float tabWidth = 9 * u;
 		BRect tab(face.left, face.top, face.left + tabWidth - 1, face.bottom);
 
 		// its outer corners follow the box's
 		view->SetHighColor(disabled ? background : kAccent);
-		view->FillRect(BRect(tab.left + 1, tab.top, tab.right, tab.bottom));
-		view->FillRect(BRect(tab.left, tab.top + 1, tab.left, tab.bottom - 1));
+		view->FillRect(BRect(tab.left + u, tab.top, tab.right, tab.bottom));
+		view->FillRect(BRect(tab.left, tab.top + u, tab.left + u - 1,
+			tab.bottom - u));
 
 		view->SetHighColor(outline_color(flags & ~B_ACTIVATED));
-		view->FillRect(BRect(tab.right + 1, box.top, tab.right + 1,
+		view->FillRect(BRect(tab.right + 1, box.top, tab.right + u,
 			box.bottom));
 
 		// a small solid arrow pointing right
 		const rgb_color color = disabled ? kDisabledLine : kWhite;
-		const float x = tab.left + 3;
-		const float y = floorf((tab.top + tab.bottom) / 2);
+		const float x = tab.left + 3 * u;
+		const float y = floorf((tab.top + tab.bottom + 1 - u) / 2);
 		view->SetHighColor(color);
-		view->FillRect(BRect(x, y - 2, x, y + 2));
-		view->FillRect(BRect(x + 1, y - 1, x + 1, y + 1));
-		view->FillRect(BRect(x + 2, y, x + 2, y));
+		for (int32 column = 0; column < 3; column++) {
+			view->FillRect(BRect(x + column * u, y - (2 - column) * u,
+				x + column * u + u - 1, y + (2 - column) * u + u - 1));
+		}
 
-		face.left = tab.right + 2;
+		face.left = tab.right + u + 1;
 	}
 	view->PopState();
 
@@ -1239,18 +1256,19 @@ DanoControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	// each side through the one-colour version, clipped wide enough for the
 	// thicker bar it draws
+	const float grow = 2 * client_ui_unit();
 	BRect leftSide(rect);
 	BRect rightSide(rect);
 	if (orientation == B_HORIZONTAL) {
-		leftSide.InsetBy(0, -2);
-		rightSide.InsetBy(0, -2);
+		leftSide.InsetBy(0, -grow);
+		rightSide.InsetBy(0, -grow);
 		const float position = floorf(rect.left + 2
 			+ (rect.Width() - 2) * sliderScale);
 		leftSide.right = position - 1;
 		rightSide.left = position;
 	} else {
-		leftSide.InsetBy(-2, 0);
-		rightSide.InsetBy(-2, 0);
+		leftSide.InsetBy(-grow, 0);
+		rightSide.InsetBy(-grow, 0);
 		const float position = floorf(rect.top + 2
 			+ (rect.Height() - 2) * (1.0f - sliderScale));
 		leftSide.top = position;
@@ -1279,32 +1297,31 @@ DanoControlLook::DrawSliderBar(BView* view, BRect rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// each of its pixels at 100% a block u pixels square
+	const float u = client_ui_unit();
+
 	// BSlider asks for a thinner bar than Dano's; its thumb covers the extra
 	if (orientation == B_HORIZONTAL)
-		rect.InsetBy(0, -2);
+		rect.InsetBy(0, -2 * u);
 	else
-		rect.InsetBy(-2, 0);
+		rect.InsetBy(-2 * u, 0);
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 
 	view->PushState();
 
 	draw_plate(view, rect, disabled ? kDisabledLine : kBlack,
-		disabled ? base : fillColor, disabled ? base : kShadowFar);
+		disabled ? base : fillColor, disabled ? base : kShadowFar, u);
 
 	// shaded inside along the top and left, as if sunken
 	if (!disabled && fillColor == kGroove) {
-		const BRect inner = rect.InsetByCopy(1, 1);
+		const PixelGrid g(rect.InsetByCopy(u, u), u);
 		view->SetHighColor(kGrooveEdge);
-		view->FillRect(BRect(inner.left + 1, inner.top, inner.right - 1,
-			inner.top));
-		view->FillRect(BRect(inner.left, inner.top + 1, inner.left,
-			inner.bottom - 1));
+		view->FillRect(BRect(g.Left(1), g.Top(0), g.Right(1), g.TopEnd(0)));
+		view->FillRect(BRect(g.Left(0), g.Top(1), g.LeftEnd(0), g.Bottom(1)));
 		view->SetHighColor(kGrooveInner);
-		view->FillRect(BRect(inner.left + 2, inner.top + 1, inner.right - 1,
-			inner.top + 1));
-		view->FillRect(BRect(inner.left + 1, inner.top + 2, inner.left + 1,
-			inner.bottom - 1));
+		view->FillRect(BRect(g.Left(2), g.Top(1), g.Right(1), g.TopEnd(1)));
+		view->FillRect(BRect(g.Left(1), g.Top(2), g.LeftEnd(1), g.Bottom(1)));
 	}
 
 	view->PopState();
@@ -1325,19 +1342,21 @@ DanoControlLook::DrawSliderHashMarks(BView* view, BRect& rect,
 	view->PushState();
 	view->SetHighColor((flags & B_DISABLED) != 0 ? kDisabledLine
 		: (rgb_color){ 88, 92, 88, 255 });
+	// a pixel by two at 100%
+	const float u = client_ui_unit();
 	if (orientation == B_HORIZONTAL) {
-		const float y = floorf((rect.top + rect.bottom) / 2);
-		const float step = (rect.Width() - 2) / (count - 1);
+		const float y = floorf((rect.top + rect.bottom) / 2) - (u - 1);
+		const float step = (rect.Width() - 2 * u) / (count - 1);
 		for (int32 i = 0; i < count; i++) {
-			const float x = floorf(rect.left + 1 + i * step);
-			view->FillRect(BRect(x, y, x, y + 1));
+			const float x = floorf(rect.left + u + i * step);
+			view->FillRect(BRect(x, y, x + u - 1, y + 2 * u - 1));
 		}
 	} else {
-		const float x = floorf((rect.left + rect.right) / 2);
-		const float step = (rect.Height() - 2) / (count - 1);
+		const float x = floorf((rect.left + rect.right) / 2) - (u - 1);
+		const float step = (rect.Height() - 2 * u) / (count - 1);
 		for (int32 i = 0; i < count; i++) {
-			const float y = floorf(rect.top + 1 + i * step);
-			view->FillRect(BRect(x, y, x + 1, y));
+			const float y = floorf(rect.top + u + i * step);
+			view->FillRect(BRect(x, y, x + 2 * u - 1, y + u - 1));
 		}
 	}
 	view->PopState();
@@ -1356,37 +1375,40 @@ DanoControlLook::DrawSliderThumb(BView* view, BRect& rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 
-	// room for the shadow on the right and bottom
+	// each of its pixels at 100% a block u pixels square
+	const float u = client_ui_unit();
+
+	// room for the shadow on the right and bottom; eleven pixels across
 	BRect knob(rect);
-	knob.right -= 2;
-	knob.bottom -= 2;
+	knob.right -= 2 * u;
+	knob.bottom -= 2 * u;
 	if (orientation == B_HORIZONTAL) {
-		const float width = std::min(knob.Width(), 10.0f);
+		const float width = std::min(knob.Width(), 11 * u - 1);
 		knob.left += floorf((knob.Width() - width) / 2);
 		knob.right = knob.left + width;
 	} else {
-		const float height = std::min(knob.Height(), 10.0f);
+		const float height = std::min(knob.Height(), 11 * u - 1);
 		knob.top += floorf((knob.Height() - height) / 2);
 		knob.bottom = knob.top + height;
 	}
 
 	if (!disabled)
-		draw_shadow(view, knob, kShadowNear, kShadowFar);
+		draw_shadow(view, knob, kShadowNear, kShadowFar, u);
 	draw_plate(view, knob, outline_color(flags & ~B_ACTIVATED),
-		disabled ? base : kThumb, disabled ? base : kCorner);
+		disabled ? base : kThumb, disabled ? base : kCorner, u);
 
 	// a short dash in the middle
-	const float x = floorf((knob.left + knob.right) / 2);
-	const float y = floorf((knob.top + knob.bottom) / 2);
+	const float x = floorf((knob.left + knob.right + 1 - u) / 2);
+	const float y = floorf((knob.top + knob.bottom + 1 - u) / 2);
 	view->SetHighColor(disabled ? kDisabledLine : kBlack);
 	if (orientation == B_HORIZONTAL)
-		view->FillRect(BRect(x, y, x, y + 1));
+		view->FillRect(BRect(x, y, x + u - 1, y + 2 * u - 1));
 	else
-		view->FillRect(BRect(x, y, x + 1, y));
+		view->FillRect(BRect(x, y, x + 2 * u - 1, y + u - 1));
 
 	view->PopState();
 
-	rect = knob.InsetByCopy(2, 2);
+	rect = knob.InsetByCopy(2 * u, 2 * u);
 }
 
 
@@ -1414,9 +1436,11 @@ DanoControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 		return;
 	}
 
+	// each of its pixels a block u pixels square
+	const float u = client_ui_unit();
 	const bool disabled = (flags & B_DISABLED) != 0;
-	const float left = floorf((rect.left + rect.right) / 2) - 6;
-	const float top = rect.bottom - kTriangleRows + 1;
+	const float left = floorf((rect.left + rect.right + 1 - u) / 2) - 6 * u;
+	const float top = rect.bottom - kTriangleRows * u + 1;
 
 	view->PushState();
 	for (int32 row = 0; row < kTriangleRows; row++) {
@@ -1434,7 +1458,9 @@ DanoControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 			}
 			if (disabled)
 				color = mix(color, base, 0.6f);
-			pixel(view, left + column, top + row, color);
+			view->SetHighColor(color);
+			view->FillRect(BRect(left + column * u, top + row * u,
+				left + column * u + u - 1, top + row * u + u - 1));
 		}
 	}
 	view->PopState();
@@ -1524,8 +1550,10 @@ DanoControlLook::DrawTabFrame(BView* view, BRect& rect,
 	if (borderStyle == B_NO_BORDER)
 		return;
 
+	// a pixel high at 100%
 	view->SetHighColor(kWhite);
-	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	view->FillRect(BRect(rect.left, rect.bottom - client_ui_unit() + 1,
+		rect.right, rect.bottom));
 }
 
 
@@ -1590,10 +1618,15 @@ DanoControlLook::DrawBorder(BView* view, BRect& rect, const BRect& updateRect,
 	}
 
 	// a tab's page continues its tab: white on the top and left, dark on the
-	// right and bottom, and the same room as Haiku's look takes
-	_DrawFrame(view, rect, kWhite, kWhite, kTabDark, kTabDark, borders);
-	if (borderStyle == B_FANCY_BORDER)
-		_DrawFrame(view, rect, base, base, base, base, borders);
+	// right and bottom, and the same room as Haiku's look takes; each line a
+	// pixel wide at 100%
+	const int32 unit = (int32)client_ui_unit();
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, kWhite, kWhite, kTabDark, kTabDark, borders);
+	if (borderStyle == B_FANCY_BORDER) {
+		for (int32 i = 0; i < unit; i++)
+			_DrawFrame(view, rect, base, base, base, base, borders);
+	}
 }
 
 
@@ -1716,11 +1749,18 @@ DanoControlLook::_FitButtonHeight(BView* view, BRect& rect, uint32 flags,
 	const float textHeight = ceilf(fontHeight.ascent + fontHeight.descent);
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
 
+	// Dano's sizes at the user interface scale; a default button's rows
+	// round it are as many pixels as one at 100% (see _DrawDanoButtonFrame())
+	const float scale = client_ui_scale();
+	const float rows = isDefault ? client_ui_unit() : 1;
+
 	// what BButton::_ValidatePreferredSize() would pick, give or take
 	const float automatic = std::max(ceilf(textHeight * 1.8f),
-		textHeight + (isDefault ? 18 : 12));
+		textHeight + roundf(12 * scale)
+			+ (isDefault ? 2 * client_default_button_growth() : 0));
 	// the outline, the two rows above and the shadow's two below
-	const float wanted = std::max(textHeight + 5, 21.0f) + 4;
+	const float wanted = std::max(textHeight + roundf(5 * scale),
+		roundf(21 * scale)) + 4 * rows;
 
 	const float height = rect.Height() + 1;
 	if (height <= wanted || height > automatic + 1)
@@ -1849,44 +1889,51 @@ DanoControlLook::_DrawTab(BView* view, BRect& rect, const rgb_color& base,
 	const rgb_color light = disabled ? mix(kWhite, base, 0.5f) : kWhite;
 	const rgb_color dark = disabled ? mix(kTabDark, base, 0.5f) : kTabDark;
 
-	const float left = rect.left;
-	const float right = rect.right;
-	const float top = rect.top + 2;
-	const float bottom = rect.bottom;
+	// each pixel at 100% a block u pixels square, counted in from the
+	// edges; its top is two rows below the rect's
+	const float u = client_ui_unit();
+	const PixelGrid g(rect, u);
 
 	// the page's top edge
 	if (!active) {
 		view->SetHighColor(light);
-		view->FillRect(BRect(left, bottom, right, bottom));
+		view->FillRect(BRect(g.Left(0), g.BottomStart(0), g.Right(0),
+			g.Bottom(0)));
 	}
 
 	// up the left side, along the top
 	view->SetHighColor(light);
-	view->FillRect(BRect(left, bottom, left + 1, bottom));
-	view->FillRect(BRect(left + 2, bottom - 1, left + 2, bottom - 1));
-	view->FillRect(BRect(left + 3, bottom - 3, left + 3, bottom - 2));
-	view->FillRect(BRect(left + 4, top + 4, left + 4, bottom - 4));
-	view->FillRect(BRect(left + 5, top + 2, left + 5, top + 3));
-	view->FillRect(BRect(left + 6, top + 1, left + 7, top + 1));
-	view->FillRect(BRect(left + 8, top, right - 8, top));
+	view->FillRect(BRect(g.Left(0), g.BottomStart(0), g.LeftEnd(1),
+		g.Bottom(0)));
+	view->FillRect(BRect(g.Left(2), g.BottomStart(1), g.LeftEnd(2),
+		g.Bottom(1)));
+	view->FillRect(BRect(g.Left(3), g.BottomStart(3), g.LeftEnd(3),
+		g.Bottom(2)));
+	view->FillRect(BRect(g.Left(4), g.Top(6), g.LeftEnd(4), g.Bottom(4)));
+	view->FillRect(BRect(g.Left(5), g.Top(4), g.LeftEnd(5), g.TopEnd(5)));
+	view->FillRect(BRect(g.Left(6), g.Top(3), g.LeftEnd(7), g.TopEnd(3)));
+	view->FillRect(BRect(g.Left(8), g.Top(2), g.Right(8), g.TopEnd(2)));
 
 	// down the right side
 	view->SetHighColor(light);
-	view->FillRect(BRect(right - 7, top + 1, right - 6, top + 1));
+	view->FillRect(BRect(g.RightStart(7), g.Top(3), g.Right(6), g.TopEnd(3)));
 	view->SetHighColor(dark);
-	view->FillRect(BRect(right - 5, top + 2, right - 5, top + 3));
-	view->FillRect(BRect(right - 4, top + 4, right - 4, bottom - 4));
-	view->FillRect(BRect(right - 3, bottom - 3, right - 3, bottom - 2));
-	view->FillRect(BRect(right - 2, bottom - 1, right - 2, bottom - 1));
-	view->FillRect(BRect(right - 1, bottom, right, bottom));
+	view->FillRect(BRect(g.RightStart(5), g.Top(4), g.Right(5), g.TopEnd(5)));
+	view->FillRect(BRect(g.RightStart(4), g.Top(6), g.Right(4), g.Bottom(4)));
+	view->FillRect(BRect(g.RightStart(3), g.BottomStart(3), g.Right(3),
+		g.Bottom(2)));
+	view->FillRect(BRect(g.RightStart(2), g.BottomStart(1), g.Right(2),
+		g.Bottom(1)));
+	view->FillRect(BRect(g.RightStart(1), g.BottomStart(0), g.Right(0),
+		g.Bottom(0)));
 
 	view->PopState();
 
 	// the same room for the label as Haiku's look leaves
-	rect.left += 3;
-	rect.right -= 3;
-	rect.top += active ? 3 : 2;
-	rect.bottom -= active ? 1 : 2;
+	rect.left += 3 * u;
+	rect.right -= 3 * u;
+	rect.top += (active ? 3 : 2) * u;
+	rect.bottom -= (active ? 1 : 2) * u;
 }
 
 
