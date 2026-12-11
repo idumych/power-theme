@@ -20,6 +20,7 @@
 #include <Window.h>
 
 #include "MenuMargins.h"
+#include "UIScale.h"
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
@@ -897,8 +898,10 @@ TidyControlLook::DrawTabFrame(BView* view, BRect& rect,
 	if (borderStyle == B_NO_BORDER)
 		return;
 
+	// a pixel high at 100%
 	view->SetHighColor(contrast(base, 0.25f));
-	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	view->FillRect(BRect(rect.left, rect.bottom - client_ui_unit() + 1,
+		rect.right, rect.bottom));
 }
 
 
@@ -925,19 +928,21 @@ TidyControlLook::DrawActiveTab(BView* view, BRect& rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
-	// raised, and joining what's under it
+	// raised, and joining what's under it; its edge a pixel wide at 100%
+	const float u = client_ui_unit();
+	const float radius = kTabRadius * u;
 	BRect shape(rect);
-	shape.bottom += kTabRadius + 2;
-	fill_rounded(view, shape, kTabRadius, contrast(base, 0.3f));
-	fill_rounded(view, shape.InsetByCopy(1, 1), kTabRadius - 1,
+	shape.bottom += radius + 2 * u;
+	fill_rounded(view, shape, radius, contrast(base, 0.3f));
+	fill_rounded(view, shape.InsetByCopy(u, u), radius - u,
 		is_dark(base) ? mix(base, kWhite, 0.08f) : mix(base, kWhite, 0.35f));
 
 	view->PopState();
 
-	rect.left += 3;
-	rect.right -= 3;
-	rect.top += 3;
-	rect.bottom -= 1;
+	rect.left += 3 * u;
+	rect.right -= 3 * u;
+	rect.top += 3 * u;
+	rect.bottom -= u;
 }
 
 
@@ -964,22 +969,25 @@ TidyControlLook::DrawInactiveTab(BView* view, BRect& rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
-	// only a shade lower than the page, with no edges of its own
+	// only a shade lower than the page, with no edges of its own; the
+	// page's line a pixel high at 100%
+	const float u = client_ui_unit();
 	view->SetHighColor(base);
 	view->FillRect(rect);
 	BRect shape(rect);
-	shape.top += 4;
-	shape.bottom += kTabRadius + 2;
-	fill_rounded(view, shape, kTabRadius - 1, contrast(base, 0.05f));
+	shape.top += 4 * u;
+	shape.bottom += (kTabRadius + 2) * u;
+	fill_rounded(view, shape, (kTabRadius - 1) * u, contrast(base, 0.05f));
 	view->SetHighColor(contrast(base, 0.25f));
-	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	view->FillRect(BRect(rect.left, rect.bottom - u + 1, rect.right,
+		rect.bottom));
 
 	view->PopState();
 
-	rect.left += 2;
-	rect.right -= 2;
-	rect.top += 4;
-	rect.bottom -= 2;
+	rect.left += 2 * u;
+	rect.right -= 2 * u;
+	rect.top += 4 * u;
+	rect.bottom -= 2 * u;
 }
 
 
