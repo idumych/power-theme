@@ -20,6 +20,7 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "MenuFieldFrame.h"
 #include "UIScale.h"
 
 
@@ -283,21 +284,25 @@ draw_dimple(BView* view, float x, float y)
 	down and to the right of it.
 */
 static void
-draw_popup_mark(BView* view, const BRect& area, bool disabled)
+draw_popup_mark(BView* view, const BRect& area, bool disabled,
+	float unit = 1)
 {
-	const float width = 9;
-	const float height = 6;
-	const float left = floorf((area.left + area.right - width - 2) / 2) + 1;
-	const float top = floorf((area.top + area.bottom - height - 2) / 2);
+	// each of its pixels at 100% a block unit pixels square
+	const float u = unit;
+	const float width = 9 * u;
+	const float height = 6 * u;
+	const float left = floorf((area.left + area.right - width - 2 * u) / 2)
+		+ u;
+	const float top = floorf((area.top + area.bottom - height - 2 * u) / 2);
 	const BRect bar(left, top, left + width - 1, top + height - 1);
 	const rgb_color shadow = disabled ? grey(0xa0) : grey(0x80);
-	fill_line(view, bar.left + 2, bar.bottom + 1, bar.right + 2, bar.bottom + 2,
-		shadow);
-	fill_line(view, bar.right + 1, bar.top + 2, bar.right + 2, bar.bottom + 2,
-		shadow);
+	fill_line(view, bar.left + 2 * u, bar.bottom + 1, bar.right + 2 * u,
+		bar.bottom + 2 * u, shadow);
+	fill_line(view, bar.right + 1, bar.top + 2 * u, bar.right + 2 * u,
+		bar.bottom + 2 * u, shadow);
 	const Bevel bevel = disabled ? kButtonDisabled
 		: Bevel{ 0xff, 0xc0, 0x7f, 0x00 };
-	draw_raised(view, bar, bevel);
+	draw_raised(view, bar, bevel, true, u);
 }
 
 
@@ -577,14 +582,17 @@ NextControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
+	// its edges two pixels deep at 100%
+	const float unit = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
 		// an open menu leaves its field raised, as NeXTSTEP's did
-		draw_button(view, rect, flags & ~(B_ACTIVATED | B_CLICKED));
+		draw_button(view, rect, flags & ~(B_ACTIVATED | B_CLICKED), true,
+			unit);
 		view->PopState();
 	}
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 
@@ -602,15 +610,27 @@ NextControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// the inner part of the field's frame, which the bar covers
+	BRect frame;
+	rgb_color background;
+	uint32 frameFlags;
+	if (menu_field_frame_in_bar(view, rect, flags, frame, background,
+			frameFlags)) {
+		DrawMenuFieldFrame(view, frame, updateRect, base, background,
+			frameFlags);
+		rect = frame;
+	}
+
 	// the face runs out under the frame's edges, which are drawn round it
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 		disabled ? kButtonDisabled.face : kButton.face);
 
 	if (popupIndicator) {
+		const float unit = client_ui_unit();
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth + 3;
-		draw_popup_mark(view, indicator, disabled);
-		rect.right = indicator.left - 1;
+		indicator.left = indicator.right - (kIndicatorWidth - 3) * unit;
+		draw_popup_mark(view, indicator, disabled, unit);
+		rect.right = indicator.left - unit;
 	}
 
 	view->PopState();
@@ -758,26 +778,31 @@ NextControlLook::DrawCheckBox(BView* view, BRect& rect,
 	// from the bottom, and its top three in from the right and the top
 	const float size = r.Width() + 1;
 	const float unit = size / 14;
+	// the mark's lines a pixel wide at 100%
+	const float px = g.Unit();
 	const rgb_color mark = disabled ? grey(kBoxDisabledMark) : kBlack;
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
-		const float middle = floorf(t + size / 2) - 1;
+		const float middle = floorf(t + size / 2) - px;
 		fill_line(view, l + roundf(2 * unit), middle, rr - roundf(2 * unit),
-			middle, disabled ? face : 0xff);
-		fill_line(view, l + roundf(2 * unit), middle + 1, rr - roundf(2 * unit),
-			middle + 1, disabled ? grey(kBoxDisabledMark) : grey(kBoxShade));
+			middle + px - 1, disabled ? face : 0xff);
+		fill_line(view, l + roundf(2 * unit), middle + px,
+			rr - roundf(2 * unit), middle + 2 * px - 1,
+			disabled ? grey(kBoxDisabledMark) : grey(kBoxShade));
 	} else if ((flags & B_ACTIVATED) != 0) {
 		const BPoint foot(l + roundf(3 * unit), b - roundf(3 * unit));
 		const BPoint top(rr - roundf(3 * unit), t + roundf(3 * unit));
 		const BPoint stem(foot.x, t + roundf(6 * unit));
+		if (px > 1)
+			view->SetPenSize(px);
 		// the white beside each stroke, then the black
 		if (!disabled) {
 			view->SetHighColor(kWhite);
-			view->StrokeLine(foot + BPoint(-1, 0), top + BPoint(-1, 0));
-			view->StrokeLine(stem + BPoint(-1, 0), foot + BPoint(-1, 0));
+			view->StrokeLine(foot + BPoint(-px, 0), top + BPoint(-px, 0));
+			view->StrokeLine(stem + BPoint(-px, 0), foot + BPoint(-px, 0));
 		}
 		view->SetHighColor(mark);
 		view->StrokeLine(foot, top);
-		view->StrokeLine(stem, foot + BPoint(0, -1));
+		view->StrokeLine(stem, foot + BPoint(0, -px));
 	}
 	view->PopState();
 }
@@ -807,13 +832,16 @@ NextControlLook::DrawRadioButton(BView* view, BRect& rect,
 		: kRadioFace));
 	view->FillEllipse(ball);
 
+	// the rim a pixel and a half wide at 100%
+	const float unit = client_ui_unit();
+	const float rim = 0.5f * unit;
 	view->SetHighColor(disabled ? grey(0x80) : kBlack);
-	view->SetPenSize(1.5f);
-	view->StrokeArc(ball.InsetByCopy(0.5f, 0.5f), 45, 180);
+	view->SetPenSize(1.5f * unit);
+	view->StrokeArc(ball.InsetByCopy(rim, rim), 45, 180);
 	if (!disabled) {
 		view->SetHighColor(kWhite);
-		view->SetPenSize(1);
-		view->StrokeArc(ball.InsetByCopy(0.5f, 0.5f), 225, 180);
+		view->SetPenSize(unit);
+		view->StrokeArc(ball.InsetByCopy(rim, rim), 225, 180);
 	}
 
 	if ((flags & B_ACTIVATED) != 0) {
@@ -969,12 +997,15 @@ NextControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const rgb_color dark = disabled ? grey(0x80) : kBlack;
-	fill_line(view, rect.left, rect.top, rect.right, rect.top, dark);
-	fill_line(view, rect.left, rect.top, rect.left, rect.bottom, dark);
-	fill_line(view, rect.left + 1, rect.bottom, rect.right, rect.bottom, kWhite);
-	fill_line(view, rect.right, rect.top + 1, rect.right, rect.bottom, kWhite);
-	const BRect inside(rect.left + 1, rect.top + 1, rect.right - 1,
-		rect.bottom - 1);
+	// its lines a pixel wide at 100%
+	const PixelGrid g(rect, client_ui_unit());
+	fill_line(view, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), dark);
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(0), dark);
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
+		kWhite);
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(0),
+		kWhite);
+	const BRect inside(g.Left(1), g.Top(1), g.Right(1), g.Bottom(1));
 
 	// an application's fill colour, when it has one; Haiku passes a grey tint
 	// of the panel for the part with none
@@ -1004,25 +1035,33 @@ NextControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	const bool disabled = (flags & B_DISABLED) != 0;
 
 	view->PushState();
-	view->SetHighColor(disabled ? grey(0x80) : kBlack);
-	view->StrokeRect(rect);
-	const BRect knob(rect.InsetByCopy(1, 1));
+	// its lines a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const rgb_color line = disabled ? grey(0x80) : kBlack;
+	const PixelGrid o(rect, unit);
+	fill_line(view, o.Left(0), o.Top(0), o.Right(0), o.TopEnd(0), line);
+	fill_line(view, o.Left(0), o.BottomStart(0), o.Right(0), o.Bottom(0),
+		line);
+	fill_line(view, o.Left(0), o.Top(0), o.LeftEnd(0), o.Bottom(0), line);
+	fill_line(view, o.RightStart(0), o.Top(0), o.Right(0), o.Bottom(0), line);
+	const BRect knob(rect.InsetByCopy(unit, unit));
 	if ((flags & B_ACTIVATED) != 0 && !disabled)
-		draw_pressed(view, knob);
+		draw_pressed(view, knob, true, unit);
 	else {
 		const Bevel bevel = disabled
 			? Bevel{ 0xe0, 0xc0, 0xa0, 0xa0 } : kKnob;
 		// the knob's grey edge is all its own: the black line round it is
 		// already there
+		const PixelGrid g(knob, unit);
 		fill_line(view, knob.left, knob.top, knob.right, knob.bottom,
 			bevel.face);
-		fill_line(view, knob.left, knob.top, knob.right - 1, knob.top,
+		fill_line(view, g.Left(0), g.Top(0), g.Right(1), g.TopEnd(0),
 			bevel.light);
-		fill_line(view, knob.left, knob.top, knob.left, knob.bottom - 1,
+		fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(1),
 			bevel.light);
-		fill_line(view, knob.left + 1, knob.bottom, knob.right, knob.bottom,
+		fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
 			bevel.shade);
-		fill_line(view, knob.right, knob.top, knob.right, knob.bottom,
+		fill_line(view, g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0),
 			bevel.shade);
 	}
 	view->PopState();
@@ -1044,18 +1083,20 @@ NextControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 
+	// its sizes in pixels at 100%, times unit
+	const float unit = client_ui_unit();
 	BRect r(rect);
-	r.bottom--;
+	r.bottom -= unit;
 	BPoint points[5];
 	if (orientation == B_HORIZONTAL) {
-		const float tip = std::min(6.0f, floorf(r.Width() / 2));
+		const float tip = std::min(6.0f * unit, floorf(r.Width() / 2));
 		points[0] = BPoint(r.left, r.top);
 		points[1] = BPoint(r.right, r.top);
 		points[2] = BPoint(r.right, r.bottom - tip);
 		points[3] = BPoint((r.left + r.right) / 2, r.bottom);
 		points[4] = BPoint(r.left, r.bottom - tip);
 	} else {
-		const float tip = std::min(6.0f, floorf(r.Height() / 2));
+		const float tip = std::min(6.0f * unit, floorf(r.Height() / 2));
 		points[0] = BPoint(r.left, r.top);
 		points[1] = BPoint(r.left, r.bottom);
 		points[2] = BPoint(r.right - tip, r.bottom);
@@ -1067,6 +1108,8 @@ NextControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 		? 0xff : kKnob.face));
 	view->FillPolygon(points, 5);
 	view->SetHighColor(disabled ? grey(0x80) : kBlack);
+	if (unit > 1)
+		view->SetPenSize(unit);
 	view->StrokePolygon(points, 5);
 
 	view->PopState();
@@ -1176,23 +1219,29 @@ NextControlLook::DrawTabFrame(BView* view, BRect& rect,
 
 	view->PushState();
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
-	if (borderStyle != B_NO_BORDER)
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom, kWhite);
+	if (borderStyle != B_NO_BORDER) {
+		// a pixel high at 100%
+		fill_line(view, rect.left, rect.bottom - client_ui_unit() + 1,
+			rect.right, rect.bottom, kWhite);
+	}
 	view->PopState();
 }
 
 
 //!	A tab, raised like a button but open at the bottom, a black edge on its right.
 static void
-draw_tab(BView* view, const BRect& r, uint8 face)
+draw_tab(BView* view, const BRect& r, uint8 face, float unit)
 {
-	fill_line(view, r.left + 1, r.top + 1, r.right - 2, r.bottom, face);
-	fill_line(view, r.left + 1, r.top, r.right - 2, r.top, kWhite);
-	fill_line(view, r.left, r.top + 1, r.left, r.bottom, kWhite);
-	fill_line(view, r.right - 1, r.top + 1, r.right - 1, r.bottom,
+	// its edges a pixel wide at 100%
+	const PixelGrid g(r, unit);
+	fill_line(view, g.Left(1), g.Top(1), g.Right(2), r.bottom, face);
+	fill_line(view, g.Left(1), g.Top(0), g.Right(2), g.TopEnd(0), kWhite);
+	fill_line(view, g.Left(0), g.Top(1), g.LeftEnd(0), r.bottom, kWhite);
+	fill_line(view, g.RightStart(1), g.Top(1), g.Right(1), r.bottom,
 		grey(kButton.shade));
-	fill_line(view, r.right, r.top + 2, r.right, r.bottom, kBlack);
-	fill_line(view, r.right - 1, r.top, r.right - 1, r.top, kBlack);
+	fill_line(view, g.RightStart(0), g.Top(2), g.Right(0), r.bottom, kBlack);
+	fill_line(view, g.RightStart(1), g.Top(0), g.Right(1), g.TopEnd(0),
+		kBlack);
 }
 
 
@@ -1214,21 +1263,23 @@ NextControlLook::DrawActiveTab(BView* view, BRect& rect,
 		return;
 	}
 
+	// a tab's edges a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
-		draw_tab(view, rect, base.red);
+		draw_tab(view, rect, base.red, unit);
 		// open to the page: the face goes down over the page's line
-		fill_line(view, rect.left + 1, rect.bottom, rect.right - 2, rect.bottom,
-			base);
+		fill_line(view, rect.left + unit, rect.bottom - unit + 1,
+			rect.right - 2 * unit, rect.bottom, base);
 		view->PopState();
 	}
 
-	rect.top += 3;
-	rect.bottom -= 1;
-	rect.left += 4;
-	rect.right -= 4;
+	rect.top += 3 * unit;
+	rect.bottom -= unit;
+	rect.left += 4 * unit;
+	rect.right -= 4 * unit;
 }
 
 
@@ -1251,20 +1302,23 @@ NextControlLook::DrawInactiveTab(BView* view, BRect& rect,
 		return;
 	}
 
+	// a tab's edges a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
-		draw_tab(view, BRect(rect.left, rect.top + 2, rect.right, rect.bottom),
-			kBackTabFace);
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom, kWhite);
+		draw_tab(view, BRect(rect.left, rect.top + 2 * unit, rect.right,
+			rect.bottom), kBackTabFace, unit);
+		fill_line(view, rect.left, rect.bottom - unit + 1, rect.right,
+			rect.bottom, kWhite);
 		view->PopState();
 	}
 
-	rect.top += 3;
-	rect.bottom -= 1;
-	rect.left += 4;
-	rect.right -= 4;
+	rect.top += 3 * unit;
+	rect.bottom -= unit;
+	rect.left += 4 * unit;
+	rect.right -= 4 * unit;
 }
 
 
