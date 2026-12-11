@@ -17,11 +17,14 @@
 
 #include <GradientLinear.h>
 #include <InterfaceDefs.h>
+#include <MenuBar.h>
+#include <MenuField.h>
 #include <Polygon.h>
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
 
+#include "MenuMargins.h"
 #include "UIScale.h"
 
 
@@ -652,13 +655,78 @@ LeopardControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 }
 
 
+/*!	A menu field's gel on \a shape, white, with a blue one at its right end
+	holding two arrows when it has a \a popupIndicator. Its lines are \a unit
+	pixels wide. Returns where the indicator starts, or shape's right end.
+*/
+static float
+draw_menu_field_gel(BView* view, const BRect& shape, uint32 flags,
+	bool popupIndicator, float unit)
+{
+	const bool disabled = (flags & BControlLook::B_DISABLED) != 0;
+
+	draw_gel(view, shape, kMenuFieldRadius, disabled ? kDisabledGel : kWhiteGel,
+		B_HORIZONTAL, true, unit);
+	if (!popupIndicator)
+		return shape.right;
+
+	BRect indicator(shape);
+	indicator.left = indicator.right - kIndicatorWidth * unit;
+	if (!disabled) {
+		view->PushState();
+		view->ClipToRect(indicator);
+		const bool open = (flags & (BControlLook::B_ACTIVATED
+			| BControlLook::B_CLICKED)) != 0;
+		const Gel& accent = accent_gel();
+		draw_gel(view, shape, kMenuFieldRadius,
+			open ? pressed(accent) : accent, B_HORIZONTAL, false, unit);
+		view->PopState();
+	}
+	view->PushState();
+	view->SetHighColor(disabled ? grey(0xb4) : grey(0x5a));
+	view->FillRect(BRect(indicator.left, shape.top + unit,
+		indicator.left + unit - 1, shape.bottom - unit));
+	view->PopState();
+
+	const rgb_color arrows = disabled ? grey(0xa8) : kBlack;
+	const float middle = floorf((indicator.top + indicator.bottom) / 2);
+	BRect arrow(indicator.left + unit, middle - 6 * unit, indicator.right,
+		middle - unit);
+	draw_triangle(view, arrow, BControlLook::B_UP_ARROW, arrows,
+		2.5f * unit);
+	arrow.OffsetBy(0, 7 * unit);
+	draw_triangle(view, arrow, BControlLook::B_DOWN_ARROW, arrows,
+		2.5f * unit);
+
+	return indicator.left;
+}
+
+
 void
 LeopardControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
-	// the field's background draws the whole gel; this keeps Haiku's inset,
-	// which the label is laid out in
+	// The field's background draws the whole gel, but the menu bar it is
+	// drawn in clips the outline, which lies in the two pixels (BMenuField's
+	// kVMargin) between the bar and the field: draw it here as well.
+	BMenuField* field = dynamic_cast<BMenuField*>(view);
+	BMenuBar* menuBar = field != NULL ? field->MenuBar() : NULL;
+	if (menuBar != NULL && ShouldDraw(view, rect, updateRect)) {
+		// the bar reserves room for the indicator on the right
+		float left, top, right, bottom;
+		MenuMargins(menuBar).GetItemMargins(&left, &top, &right, &bottom);
+
+		view->PushState();
+		BRect shape(rect);
+		shape.bottom--;
+		view->ClipToRect(shape.InsetByCopy(0, -1));
+		draw_menu_field_gel(view, shape, flags, right > left,
+			client_ui_unit());
+		view->PopState();
+	}
+
+	// this keeps Haiku's inset, which the label is laid out in
 	rect.InsetBy(2, 2);
 }
 
@@ -672,46 +740,18 @@ LeopardControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	const bool disabled = (flags & B_DISABLED) != 0;
-
 	view->PushState();
 
 	// the gel goes back out to where the frame would have been
 	BRect shape(rect.InsetByCopy(-2, -2));
 	shape.bottom--;
 	view->ClipToRect(shape.InsetByCopy(0, -1));
-	draw_gel(view, shape, kMenuFieldRadius, disabled ? kDisabledGel : kWhiteGel);
-
-	// the indicator's line and arrows a pixel wide at 100%
+	// its lines a pixel wide at 100%
 	const float unit = client_ui_unit();
-	if (popupIndicator) {
-		BRect indicator(shape);
-		indicator.left = indicator.right - kIndicatorWidth * unit;
-		if (!disabled) {
-			view->PushState();
-			view->ClipToRect(indicator);
-			const bool open = (flags & (B_ACTIVATED | B_CLICKED)) != 0;
-			const Gel& accent = accent_gel();
-			draw_gel(view, shape, kMenuFieldRadius,
-				open ? pressed(accent) : accent, B_HORIZONTAL, false);
-			view->PopState();
-		}
-		view->PushState();
-		view->SetHighColor(disabled ? grey(0xb4) : grey(0x5a));
-		view->FillRect(BRect(indicator.left, shape.top + unit,
-			indicator.left + unit - 1, shape.bottom - unit));
-		view->PopState();
-
-		const rgb_color arrows = disabled ? grey(0xa8) : kBlack;
-		const float middle = floorf((indicator.top + indicator.bottom) / 2);
-		BRect arrow(indicator.left + unit, middle - 6 * unit, indicator.right,
-			middle - unit);
-		draw_triangle(view, arrow, B_UP_ARROW, arrows, 2.5f * unit);
-		arrow.OffsetBy(0, 7 * unit);
-		draw_triangle(view, arrow, B_DOWN_ARROW, arrows, 2.5f * unit);
-
-		rect.right = indicator.left - 2 * unit;
-	}
+	const float indicator = draw_menu_field_gel(view, shape, flags,
+		popupIndicator, unit);
+	if (popupIndicator)
+		rect.right = indicator - 2 * unit;
 
 	view->PopState();
 }
