@@ -165,7 +165,8 @@ AmigaOS3Decorator::RegionAt(BPoint where, int32& tabIndex) const
 	if (region != REGION_NONE)
 		return region;
 
-	if (_HasResizeCorner() && fResizeRect.Contains(where))
+	if (_HasResizeCorner() && (fResizeRect.Contains(where)
+			|| _ResizeCornerRect().Contains(where)))
 		return REGION_RIGHT_BOTTOM_CORNER;
 
 	if (fLeftBorder.Contains(where))
@@ -316,6 +317,8 @@ AmigaOS3Decorator::_DrawFrame(BRect rect)
 			BPoint(r.left, r.bottom - corner + 1), rect);
 		_Draw(focus ? kBottomRightActive : kBottomRightInactive,
 			BPoint(r.right - corner + 1, r.bottom - corner + 1), rect);
+		if (_HasResizeCorner() && rect.Intersects(_ResizeCornerRect()))
+			_DrawResizeCorner();
 	}
 }
 
@@ -645,8 +648,10 @@ AmigaOS3Decorator::_GetFootprint(BRegion* region)
 
 	if (fTitleBarRect.IsValid())
 		region->Include(fTitleBarRect);
+	// the resize handle reaches into the content further than its picture,
+	// which is on the frame; only the scroll bars' corner is drawn there
 	if (_HasResizeCorner())
-		region->Include(fResizeRect);
+		region->Include(_ResizeCornerRect());
 }
 
 
@@ -829,25 +834,38 @@ AmigaOS3Decorator::_LayoutTabs()
 }
 
 
-/*!	The content's corner where the scroll bars meet, as wide as one: a raised
-	grey square with the resize grip in it. The control look's scroll bars
-	keep their size at any scale, and so does this.
+/*!	The content's corner where the scroll bars meet, as wide as one. The
+	control look's scroll bars have pixels as big as the pictures', and so
+	does this.
 */
+BRect
+AmigaOS3Decorator::_ResizeCornerRect() const
+{
+	return BRect(fFrame.right - _S(kScrollBarWidth) + 1,
+		fFrame.bottom - _S(kScrollBarWidth) + 1, fFrame.right, fFrame.bottom);
+}
+
+
+//!	A raised grey square in the content's corner, with the resize grip in it.
 void
 AmigaOS3Decorator::_DrawResizeCorner()
 {
-	const BRect corner(fFrame.right - kScrollBarWidth + 1,
-		fFrame.bottom - kScrollBarWidth + 1, fFrame.right, fFrame.bottom);
+	const float pixel = _Pixel();
+	const BRect corner = _ResizeCornerRect();
 	const rgb_color face = { 0xb5, 0xb5, 0xb5, 255 };
 	const rgb_color white = { 0xff, 0xff, 0xff, 255 };
 	const rgb_color black = { 0x00, 0x00, 0x00, 255 };
 	fDrawingEngine->FillRect(corner, face);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(), white);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(), white);
-	fDrawingEngine->StrokeLine(corner.LeftBottom(), corner.RightBottom(), black);
-	fDrawingEngine->StrokeLine(corner.RightTop(), corner.RightBottom(), black);
-	_Draw(kResizer, BPoint(corner.right - kResizer.width,
-		corner.bottom - kResizer.height), corner, 1);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top, corner.right,
+		corner.top + pixel - 1), white);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top,
+		corner.left + pixel - 1, corner.bottom), white);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.bottom - pixel + 1,
+		corner.right, corner.bottom), black);
+	fDrawingEngine->FillRect(BRect(corner.right - pixel + 1, corner.top,
+		corner.right, corner.bottom), black);
+	_Draw(kResizer, BPoint(corner.right - _S(kResizer.width + 1) + 1,
+		corner.bottom - _S(kResizer.height + 1) + 1), corner);
 }
 
 

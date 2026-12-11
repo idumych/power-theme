@@ -107,6 +107,7 @@ private:
 			bool				_HasResizeCorner() const;
 
 			BRect				_TitleRect(const Decorator::Tab* tab) const;
+			BRect				_ResizeCornerRect() const;
 			void				_DrawResizeCorner();
 			void				_DrawGadget(bool direct, BRect rect,
 									const Art& art);
