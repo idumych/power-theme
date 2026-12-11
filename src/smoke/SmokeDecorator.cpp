@@ -43,6 +43,7 @@
 #include "DesktopSettings.h"
 #include "DrawingEngine.h"
 #include "DrawState.h"
+#include "UIScale.h"
 
 
 //#define DEBUG_DECORATOR
@@ -495,6 +496,11 @@ SmokeDecorator::_HasResizeCorner() const
 float
 SmokeDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
 }
 

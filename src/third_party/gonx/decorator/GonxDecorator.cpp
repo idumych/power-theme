@@ -32,6 +32,7 @@
 #include "DrawingEngine.h"
 #include "DrawState.h"
 #include "PatternHandler.h"
+#include "UIScale.h"
 
 
 //#define DEBUG_DECORATOR
@@ -971,7 +972,9 @@ GonxDecorator::_Geometry() const
 	// scaled with the font like the stock decorators do.
 	Geometry geometry;
 	const bool small = _IsSmall();
-	const float scale = std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+	// Renku: the user interface scale, which the system fonts follow
+	const float scale = decorator_ui_scale() > 0 ? decorator_ui_scale()
+		: std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
 
 	font_height fontHeight;
 	fDrawState.Font().GetHeight(fontHeight);
