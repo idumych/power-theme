@@ -22,6 +22,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -1063,7 +1065,7 @@ LeopardControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 LeopardControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 15;
+	return roundf(15 * client_ui_scale());
 }
 
 

@@ -21,6 +21,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -1141,7 +1143,7 @@ GershwixControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 GershwixControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 15;
+	return roundf(15 * client_ui_scale());
 }
 
 

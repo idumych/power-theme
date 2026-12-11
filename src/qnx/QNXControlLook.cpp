@@ -24,6 +24,8 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -90,6 +92,31 @@ static const rgb_color kBoxDown = GREY(0xd8);
 static const rgb_color kBallEdge = GREY(0x3c);
 
 static const float kIndicatorWidth = 20;
+
+
+/*!	How many pixels across one pixel of the 100% drawings is at the user
+	interface scale: whole, so that they stay sharp.
+*/
+static float
+unit()
+{
+	return std::max(1.0f, roundf(client_ui_scale()));
+}
+
+
+/*!	Fills the pixels from \a left, \a top to \a right, \a bottom of a 100%
+	drawing centred on \a x, \a y, at the scale.
+*/
+static void
+fill_units(BView* view, float x, float y, float left, float top, float right,
+	float bottom)
+{
+	const float u = unit();
+	x -= floorf((u - 1) / 2);
+	y -= floorf((u - 1) / 2);
+	view->FillRect(BRect(x + left * u, y + top * u, x + right * u + u - 1,
+		y + bottom * u + u - 1));
+}
 
 
 static void
@@ -207,16 +234,16 @@ draw_triangle(BView* view, const BRect& rect, int32 direction,
 		const float along = i - floorf(tall / 2);
 		switch (direction) {
 			case BControlLook::B_UP_ARROW:
-				view->FillRect(BRect(x - w, y - along, x + w, y - along));
+				fill_units(view, x, y, -w, -along, w, -along);
 				break;
 			case BControlLook::B_LEFT_ARROW:
-				view->FillRect(BRect(x - along, y - w, x - along, y + w));
+				fill_units(view, x, y, -along, -w, -along, w);
 				break;
 			case BControlLook::B_RIGHT_ARROW:
-				view->FillRect(BRect(x + along, y - w, x + along, y + w));
+				fill_units(view, x, y, along, -w, along, w);
 				break;
 			default:
-				view->FillRect(BRect(x - w, y + along, x + w, y + along));
+				fill_units(view, x, y, -w, along, w, along);
 				break;
 		}
 	}
@@ -241,31 +268,31 @@ draw_arrow(BView* view, const BRect& rect, int32 direction,
 		const float along = -3 + i;
 		switch (direction) {
 			case BControlLook::B_UP_ARROW:
-				view->FillRect(BRect(x - i, y + along, x + i, y + along));
+				fill_units(view, x, y, -i, along, i, along);
 				break;
 			case BControlLook::B_DOWN_ARROW:
-				view->FillRect(BRect(x - i, y - along, x + i, y - along));
+				fill_units(view, x, y, -i, -along, i, -along);
 				break;
 			case BControlLook::B_LEFT_ARROW:
-				view->FillRect(BRect(x + along, y - i, x + along, y + i));
+				fill_units(view, x, y, along, -i, along, i);
 				break;
 			default:
-				view->FillRect(BRect(x - along, y - i, x - along, y + i));
+				fill_units(view, x, y, -along, -i, -along, i);
 				break;
 		}
 	}
 	switch (direction) {
 		case BControlLook::B_UP_ARROW:
-			view->FillRect(BRect(x - 1, y + 1, x + 1, y + 2));
+			fill_units(view, x, y, -1, 1, 1, 2);
 			break;
 		case BControlLook::B_DOWN_ARROW:
-			view->FillRect(BRect(x - 1, y - 2, x + 1, y - 1));
+			fill_units(view, x, y, -1, -2, 1, -1);
 			break;
 		case BControlLook::B_LEFT_ARROW:
-			view->FillRect(BRect(x + 1, y - 1, x + 2, y + 1));
+			fill_units(view, x, y, 1, -1, 2, 1);
 			break;
 		default:
-			view->FillRect(BRect(x - 2, y - 1, x - 1, y + 1));
+			fill_units(view, x, y, -2, -1, -1, 1);
 			break;
 	}
 	view->PopState();
@@ -379,8 +406,8 @@ QNXControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 
 	view->PushState();
 	view->ClipToRect(area);
-	draw_triangle(view, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom), B_DOWN_ARROW,
+	draw_triangle(view, BRect(area.right - 12 * unit(), area.top,
+		area.right - 2 * unit(), area.bottom), B_DOWN_ARROW,
 		(flags & B_DISABLED) != 0 ? kArrowDisabled : kBlack, 3, 4);
 	view->PopState();
 }
@@ -485,7 +512,7 @@ QNXControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 
 	if (popupIndicator) {
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth + 1;
+		indicator.left = indicator.right - kIndicatorWidth * unit() + 1;
 		fill_line(view, indicator.left, rect.top + 1, indicator.left,
 			rect.bottom - 1, kGroove);
 		fill_line(view, indicator.left + 1, rect.top + 1, indicator.left + 1,
@@ -493,11 +520,14 @@ QNXControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 		const rgb_color mark = (flags & B_DISABLED) != 0 ? kArrowDisabled
 			: kBlack;
 		BRect head(indicator.left + 2, rect.top, indicator.right, rect.bottom);
-		head.OffsetBy(0, -1);
+		head.OffsetBy(0, -unit());
 		draw_triangle(view, head, B_DOWN_ARROW, mark, 3, 4);
 		const float x = floorf((head.left + head.right) / 2);
-		const float y = floorf((head.top + head.bottom) / 2) + 4;
-		fill_line(view, x - 3, y, x + 3, y, mark);
+		const float y = floorf((head.top + head.bottom) / 2);
+		view->PushState();
+		view->SetHighColor(mark);
+		fill_units(view, x, y, -3, 4, 3, 4);
+		view->PopState();
 		rect.right = indicator.left - 1;
 	}
 
@@ -839,7 +869,7 @@ QNXControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 QNXControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 17;
+	return roundf(17 * client_ui_scale());
 }
 
 
