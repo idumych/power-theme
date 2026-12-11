@@ -153,20 +153,28 @@ fill_stipple(BView* view, const BRect& r, rgb_color dark, rgb_color light)
 	to the black edge's row and column.
 */
 static void
-draw_raised(BView* view, BRect r, const Bevel& bevel, bool fill = true)
+draw_raised(BView* view, BRect r, const Bevel& bevel, bool fill = true,
+	float unit = 1)
 {
-	if (r.Width() < 2 || r.Height() < 2)
+	if (r.Width() < 2 * unit || r.Height() < 2 * unit)
 		return;
 
-	const float l = r.left, t = r.top, rr = r.right, b = r.bottom;
-	if (fill)
-		fill_line(view, l + 1, t + 1, rr - 2, b - 2, bevel.face);
-	fill_line(view, l, t, rr - 1, t, bevel.light);
-	fill_line(view, l, t + 1, l, b - 1, bevel.light);
-	fill_line(view, l + 1, b - 1, rr - 1, b - 1, bevel.shade);
-	fill_line(view, rr - 1, t + 1, rr - 1, b - 1, bevel.shade);
-	fill_line(view, l, b, rr, b, bevel.edge);
-	fill_line(view, rr, t, rr, b, bevel.edge);
+	const PixelGrid g(r, unit);
+	if (fill) {
+		fill_line(view, g.Left(1), g.Top(1), g.Right(2), g.Bottom(2),
+			bevel.face);
+	}
+	fill_line(view, g.Left(0), g.Top(0), g.Right(1), g.TopEnd(0), bevel.light);
+	fill_line(view, g.Left(0), g.Top(1), g.LeftEnd(0), g.Bottom(1),
+		bevel.light);
+	fill_line(view, g.Left(1), g.BottomStart(1), g.Right(1), g.Bottom(1),
+		bevel.shade);
+	fill_line(view, g.RightStart(1), g.Top(1), g.Right(1), g.Bottom(1),
+		bevel.shade);
+	fill_line(view, g.Left(0), g.BottomStart(0), g.Right(0), g.Bottom(0),
+		bevel.edge);
+	fill_line(view, g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0),
+		bevel.edge);
 }
 
 
@@ -174,19 +182,22 @@ draw_raised(BView* view, BRect r, const Bevel& bevel, bool fill = true)
 	lit from the other side.
 */
 static void
-draw_pressed(BView* view, BRect r, bool fill = true)
+draw_pressed(BView* view, BRect r, bool fill = true, float unit = 1)
 {
-	if (r.Width() < 2 || r.Height() < 2)
+	if (r.Width() < 2 * unit || r.Height() < 2 * unit)
 		return;
 
+	const PixelGrid g(r, unit);
 	if (fill)
 		fill_line(view, r.left, r.top, r.right, r.bottom, kWhite);
 	else {
-		fill_line(view, r.left, r.bottom, r.right, r.bottom, kWhite);
-		fill_line(view, r.right, r.top, r.right, r.bottom, kWhite);
+		fill_line(view, g.Left(0), g.BottomStart(0), g.Right(0), g.Bottom(0),
+			kWhite);
+		fill_line(view, g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0),
+			kWhite);
 	}
-	fill_line(view, r.left, r.top, r.right - 1, r.top, kBlack);
-	fill_line(view, r.left, r.top, r.left, r.bottom - 1, kBlack);
+	fill_line(view, g.Left(0), g.Top(0), g.Right(1), g.TopEnd(0), kBlack);
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(1), kBlack);
 }
 
 
@@ -201,13 +212,14 @@ is_pressed(uint32 flags)
 
 //!	A button's bevel, raised or pressed, all of it or only its edges.
 static void
-draw_button(BView* view, BRect r, uint32 flags, bool fill = true)
+draw_button(BView* view, BRect r, uint32 flags, bool fill = true,
+	float unit = 1)
 {
 	if (is_pressed(flags))
-		draw_pressed(view, r, fill);
+		draw_pressed(view, r, fill, unit);
 	else {
 		draw_raised(view, r, (flags & BControlLook::B_DISABLED) != 0
-			? kButtonDisabled : kButton, fill);
+			? kButtonDisabled : kButton, fill, unit);
 	}
 }
 
@@ -443,10 +455,10 @@ NextControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	// the line is a pixel wide at 100%
-	const float line = isDefault
-		? std::max(1.0f, roundf(client_ui_scale())) : 0;
-	const float inset = 2 + line;
+	// the bevel's lines, and the default button's, are a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const float line = isDefault ? unit : 0;
+	const float inset = 2 * unit + line;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -464,7 +476,7 @@ NextControlLook::DrawButtonFrame(BView* view, BRect& rect,
 			shape.InsetBy(1, 1);
 		}
 	}
-	draw_button(view, shape, flags);
+	draw_button(view, shape, flags, true, unit);
 
 	view->PopState();
 
@@ -733,11 +745,14 @@ NextControlLook::DrawCheckBox(BView* view, BRect& rect,
 	const uint8 light = down ? 0x00 : kBoxLight;
 	const uint8 face = down ? 0xff : disabled ? kBoxDisabledFace : kBoxFace;
 	const uint8 shade = down ? 0xff : disabled ? kBoxDisabledShade : kBoxShade;
-	fill_line(view, l + 1, t + 1, rr - 1, b - 1, face);
-	fill_line(view, l + 1, t, rr - 1, t, light);
-	fill_line(view, l, t + 1, l, b - 1, light);
-	fill_line(view, l + 1, b, rr - 1, b, shade);
-	fill_line(view, rr, t + 1, rr, b - 1, shade);
+	// the edges a pixel wide at 100%
+	const PixelGrid g(r, client_ui_unit());
+	fill_line(view, g.Left(1), g.Top(1), g.Right(1), g.Bottom(1), face);
+	fill_line(view, g.Left(1), g.Top(0), g.Right(1), g.TopEnd(0), light);
+	fill_line(view, g.Left(0), g.Top(1), g.LeftEnd(0), g.Bottom(1), light);
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(1), g.Bottom(0),
+		shade);
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(1), shade);
 
 	// in a 14 pixel box, the tick's foot is three in from the left and three up
 	// from the bottom, and its top three in from the right and the top
@@ -1070,8 +1085,10 @@ NextControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// each line a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
 	}
 
@@ -1079,30 +1096,33 @@ NextControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const float lighter = disabled ? 0.5f : 0;
-	const BRect o(rect);
-	const BRect i(rect.InsetByCopy(1, 1));
+	const PixelGrid o(rect, unit);
+	const PixelGrid i(rect.InsetByCopy(unit, unit), unit);
 	const rgb_color outerTop = mix(kFieldOuterTop, base, lighter);
 	const rgb_color outerBottom = mix(kFieldOuterBottom, base, lighter);
-	fill_line(view, o.left, o.top, o.right, o.top, outerTop);
-	fill_line(view, o.left, o.top, o.left, o.bottom, outerTop);
-	fill_line(view, o.left + 1, o.bottom, o.right, o.bottom, outerBottom);
-	fill_line(view, o.right, o.top + 1, o.right, o.bottom, outerBottom);
+	fill_line(view, o.Left(0), o.Top(0), o.Right(0), o.TopEnd(0), outerTop);
+	fill_line(view, o.Left(0), o.Top(0), o.LeftEnd(0), o.Bottom(0), outerTop);
+	fill_line(view, o.Left(1), o.BottomStart(0), o.Right(0), o.Bottom(0),
+		outerBottom);
+	fill_line(view, o.RightStart(0), o.Top(1), o.Right(0), o.Bottom(0),
+		outerBottom);
 
+	rgb_color innerTop = mix(kFieldInnerTop, base, lighter);
+	rgb_color innerBottom = mix(kFieldInnerBottom, base, lighter);
 	if ((flags & B_FOCUSED) != 0 && !disabled) {
-		view->SetHighColor(ui_color(B_KEYBOARD_NAVIGATION_COLOR));
-		view->StrokeRect(i);
-	} else {
-		const rgb_color innerTop = mix(kFieldInnerTop, base, lighter);
-		const rgb_color innerBottom = mix(kFieldInnerBottom, base, lighter);
-		fill_line(view, i.left, i.top, i.right, i.top, innerTop);
-		fill_line(view, i.left, i.top, i.left, i.bottom, innerTop);
-		fill_line(view, i.left + 1, i.bottom, i.right, i.bottom, innerBottom);
-		fill_line(view, i.right, i.top + 1, i.right, i.bottom, innerBottom);
+		innerTop = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
+		innerBottom = innerTop;
 	}
+	fill_line(view, i.Left(0), i.Top(0), i.Right(0), i.TopEnd(0), innerTop);
+	fill_line(view, i.Left(0), i.Top(0), i.LeftEnd(0), i.Bottom(0), innerTop);
+	fill_line(view, i.Left(1), i.BottomStart(0), i.Right(0), i.Bottom(0),
+		innerBottom);
+	fill_line(view, i.RightStart(0), i.Top(1), i.Right(0), i.Bottom(0),
+		innerBottom);
 
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 

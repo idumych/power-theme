@@ -187,6 +187,15 @@ begin_alpha(BView* view)
 }
 
 
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
+}
+
+
 static BGradientLinear
 face_gradient(const Gel& gel, const BRect& rect, orientation orientation)
 {
@@ -207,11 +216,11 @@ face_gradient(const Gel& gel, const BRect& rect, orientation orientation)
 
 
 /*!	A gel shape: a soft shadow below it, its outline and its face. The rect is
-	the outline's.
+	the outline's. The outline and the shadow are \a unit pixels wide.
 */
 static void
 draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
-	orientation orientation = B_HORIZONTAL, bool shadow = true)
+	orientation orientation = B_HORIZONTAL, bool shadow = true, float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
@@ -224,7 +233,7 @@ draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
 
 	if (shadow) {
 		view->SetHighColor(with_alpha(kBlack, 34));
-		view->FillRoundRect(rect.OffsetByCopy(0, 1), radius, radius);
+		view->FillRoundRect(rect.OffsetByCopy(0, unit), radius, radius);
 	}
 
 	BGradientLinear outline;
@@ -239,10 +248,11 @@ draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
 	}
 	view->FillRoundRect(rect, radius, radius, outline);
 
-	const BRect face = rect.InsetByCopy(1, 1);
+	const BRect face = rect.InsetByCopy(unit, unit);
 	if (face.IsValid()) {
-		view->FillRoundRect(face, std::max(0.0f, radius - 1),
-			std::max(0.0f, radius - 1), face_gradient(gel, face, orientation));
+		view->FillRoundRect(face, std::max(0.0f, radius - unit),
+			std::max(0.0f, radius - unit),
+			face_gradient(gel, face, orientation));
 	}
 
 	view->PopState();
@@ -250,14 +260,15 @@ draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
 
 
 static void
-draw_gel_ellipse(BView* view, BRect rect, const Gel& gel, bool shadow = true)
+draw_gel_ellipse(BView* view, BRect rect, const Gel& gel, bool shadow = true,
+	float unit = 1)
 {
 	view->PushState();
 	begin_alpha(view);
 
 	if (shadow) {
 		view->SetHighColor(with_alpha(kBlack, 34));
-		view->FillEllipse(rect.OffsetByCopy(0, 1));
+		view->FillEllipse(rect.OffsetByCopy(0, unit));
 	}
 
 	BGradientLinear outline;
@@ -267,7 +278,7 @@ draw_gel_ellipse(BView* view, BRect rect, const Gel& gel, bool shadow = true)
 	outline.SetEnd(rect.LeftBottom());
 	view->FillEllipse(rect, outline);
 
-	const BRect face = rect.InsetByCopy(1, 1);
+	const BRect face = rect.InsetByCopy(unit, unit);
 	view->FillEllipse(face, face_gradient(gel, face, B_HORIZONTAL));
 
 	view->PopState();
@@ -476,7 +487,9 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
 	// what a default button grows by, 3 at 100%
 	const float growth = isDefault ? client_default_button_growth() : 0;
-	const float inset = 2 + growth;
+	// the outline and the shadow are a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const float inset = 2 * unit + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -489,7 +502,7 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	BRect shape(rect);
 	shape.InsetBy(growth, growth);
 	// room for the shadow below
-	shape.bottom--;
+	shape.bottom -= unit;
 
 	// a frame that's been split carries its shape on past what's open
 	const float radius = button_radius(shape);
@@ -504,14 +517,15 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 		: (isDefault || down) ? accent_gel() : kWhiteGel;
 	if (down && !disabled)
 		gel = pressed(gel);
-	draw_gel(view, shape, radius, gel);
+	draw_gel(view, shape, radius, gel, B_HORIZONTAL, true, unit);
 
 	if ((flags & B_FOCUSED) != 0 && !disabled) {
 		view->PushState();
 		begin_alpha(view);
 		view->SetHighColor(with_alpha(kFocusInner, 200));
 		view->SetPenSize(1);
-		view->StrokeRoundRect(shape, radius, radius);
+		for (int32 i = 0; i < (int32)unit; i++)
+			view->StrokeRoundRect(shape.InsetByCopy(i, i), radius - i, radius - i);
 		view->PopState();
 	}
 
@@ -561,9 +575,10 @@ LeopardControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		gel = pressed(gel);
 
 	// the face inside the outline the frame drew, as it drew it
-	BRect face(rect.InsetByCopy(-1, -1));
+	const float unit = client_ui_unit();
+	BRect face(rect.InsetByCopy(-unit, -unit));
 	face.bottom = std::min(face.bottom, rect.bottom);
-	const float radius = std::max(0.0f, button_radius(face) - 1);
+	const float radius = std::max(0.0f, button_radius(face) - unit);
 	BRect shape(face);
 	if ((borders & B_LEFT_BORDER) == 0)
 		shape.left -= radius + 1;
@@ -861,9 +876,11 @@ LeopardControlLook::DrawCheckBox(BView* view, BRect& rect,
 	if (down && !disabled)
 		gel = pressed(on ? gel : accent_gel());
 
+	// the outline and the shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect box(rect);
-	box.bottom--;
-	draw_gel(view, box, 3, gel);
+	box.bottom -= unit;
+	draw_gel(view, box, 3 * unit, gel, B_HORIZONTAL, true, unit);
 
 	view->PushState();
 	begin_alpha(view);
@@ -902,10 +919,12 @@ LeopardControlLook::DrawRadioButton(BView* view, BRect& rect,
 	if (down && !disabled)
 		gel = pressed(on ? gel : accent_gel());
 
+	// the outline and the shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect ball(rect);
-	ball.bottom--;
+	ball.bottom -= unit;
 	ball.right = ball.left + ball.Height();
-	draw_gel_ellipse(view, ball, gel);
+	draw_gel_ellipse(view, ball, gel, true, unit);
 
 	if (on) {
 		view->PushState();
@@ -1215,37 +1234,39 @@ LeopardControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// two lines, each a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
 	}
 
 	view->PushState();
 
 	const bool disabled = (flags & B_DISABLED) != 0;
-	const BRect line = rect.InsetByCopy(1, 1);
+	const BRect line = rect.InsetByCopy(unit, unit);
 	if ((flags & B_FOCUSED) != 0 && !disabled) {
 		view->SetHighColor(kFocusOuter);
-		view->StrokeRect(rect);
+		stroke_rect(view, rect, unit);
 		view->SetHighColor(kFocusInner);
-		view->StrokeRect(line);
+		stroke_rect(view, line, unit);
 	} else {
+		const PixelGrid g(line, unit);
 		view->SetHighColor(base);
-		view->StrokeRect(rect);
+		stroke_rect(view, rect, unit);
 		view->SetHighColor(disabled ? grey(0xc8) : kFieldSide);
-		view->StrokeRect(line);
+		stroke_rect(view, line, unit);
 		view->SetHighColor(disabled ? grey(0xb8) : kFieldTop);
-		view->FillRect(BRect(line.left, line.top, line.right, line.top));
+		view->FillRect(BRect(g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0)));
 		if (!disabled) {
 			view->SetHighColor(kFieldShadow);
-			view->FillRect(BRect(line.left + 1, line.top + 1, line.right - 1,
-				line.top + 1));
+			view->FillRect(BRect(g.Left(1), g.Top(1), g.Right(1), g.TopEnd(1)));
 		}
 	}
 
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 

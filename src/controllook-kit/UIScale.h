@@ -16,6 +16,8 @@
 
 #include <algorithm>
 
+#include <Rect.h>
+
 
 //! In an application: the scale, 1 where the system has none.
 static inline float
@@ -26,6 +28,52 @@ client_ui_scale()
 		= (ui_scale_function)dlsym(RTLD_DEFAULT, "_Z8ui_scalev");
 	return sFunction != NULL ? sFunction() : 1.0f;
 }
+
+
+/*!	In an application: how many pixels across one pixel of a 100% drawing
+	is, a whole number so that lines stay sharp; 1 where there is no scale.
+*/
+static inline float
+client_ui_unit()
+{
+	return std::max(1.0f, roundf(client_ui_scale()));
+}
+
+
+/*!	Places a 100% pixel drawing of a frame on a rectangle at the scale, each
+	of its pixels a block \a unit pixels square, counted in from the edge it
+	belongs to. Left(k) is where the k-th column in from the left starts and
+	LeftEnd(k) where it ends; Right(k) is where the k-th column in from the
+	right ends and RightStart(k) where it starts; the same for rows. A 100%
+	FillRect(BRect(r.left + 1, r.top, r.right - 2, r.top)) becomes
+	FillRect(BRect(g.Left(1), g.Top(0), g.Right(2), g.TopEnd(0))). With a
+	unit of 1 each gives the 100% coordinate.
+*/
+class PixelGrid {
+public:
+	PixelGrid(const BRect& rect, float unit)
+		:
+		fRect(rect),
+		fUnit(unit)
+	{
+	}
+
+	float Unit() const { return fUnit; }
+
+	float Left(float k) const { return fRect.left + k * fUnit; }
+	float LeftEnd(float k) const { return Left(k) + fUnit - 1; }
+	float Right(float k) const { return fRect.right - k * fUnit; }
+	float RightStart(float k) const { return Right(k) - fUnit + 1; }
+
+	float Top(float k) const { return fRect.top + k * fUnit; }
+	float TopEnd(float k) const { return Top(k) + fUnit - 1; }
+	float Bottom(float k) const { return fRect.bottom - k * fUnit; }
+	float BottomStart(float k) const { return Bottom(k) - fUnit + 1; }
+
+private:
+	BRect	fRect;
+	float	fUnit;
+};
 
 
 /*!	In an application: how far a default button reaches out past the others
