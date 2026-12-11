@@ -446,11 +446,13 @@ PlatinumControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	// each pixel of the arrows a block unit pixels square
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_updown_arrows(view, BRect(area.right - kIndicatorWidth, area.top,
-		area.right, area.bottom), (flags & B_DISABLED) != 0
-			? kDisabledOutline : kBlack);
+	draw_updown_arrows(view, BRect(area.right - kIndicatorWidth * unit,
+		area.top, area.right, area.bottom), (flags & B_DISABLED) != 0
+			? kDisabledOutline : kBlack, unit);
 	view->PopState();
 }
 

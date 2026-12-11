@@ -137,15 +137,38 @@ fill_line(BView* view, float left, float top, float right, float bottom,
 }
 
 
-//!	A checkerboard of two greys.
+/*!	A checkerboard of two greys, its squares \a unit pixels across and lined
+	up with the view's origin as the pattern's are.
+*/
 static void
-fill_stipple(BView* view, const BRect& r, rgb_color dark, rgb_color light)
+fill_stipple(BView* view, const BRect& r, rgb_color dark, rgb_color light,
+	float unit = 1)
 {
 	if (!r.IsValid())
 		return;
+	if (unit <= 1) {
+		view->SetHighColor(dark);
+		view->SetLowColor(light);
+		view->FillRect(r, kStipple);
+		return;
+	}
+
+	view->SetHighColor(light);
+	view->FillRect(r);
 	view->SetHighColor(dark);
-	view->SetLowColor(light);
-	view->FillRect(r, kStipple);
+	const int32 u = (int32)unit;
+	const int32 firstColumn = (int32)floorf(r.left / u);
+	const int32 lastColumn = (int32)floorf(r.right / u);
+	const int32 firstRow = (int32)floorf(r.top / u);
+	const int32 lastRow = (int32)floorf(r.bottom / u);
+	for (int32 row = firstRow; row <= lastRow; row++) {
+		// the pattern's dark squares are where column and row add up even
+		int32 column = firstColumn + (((firstColumn + row) % 2) != 0 ? 1 : 0);
+		for (; column <= lastColumn; column += 2) {
+			view->FillRect(BRect(column * u, row * u, column * u + u - 1,
+				row * u + u - 1) & r);
+		}
+	}
 }
 
 
@@ -534,10 +557,12 @@ NextControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	// each pixel of the mark a block unit pixels square
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_popup_mark(view, BRect(area.right - 15, area.top, area.right - 2,
-		area.bottom), (flags & B_DISABLED) != 0);
+	draw_popup_mark(view, BRect(area.right - 15 * unit, area.top,
+		area.right - 2 * unit, area.bottom), (flags & B_DISABLED) != 0, unit);
 	view->PopState();
 }
 
@@ -997,8 +1022,9 @@ NextControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const rgb_color dark = disabled ? grey(0x80) : kBlack;
-	// its lines a pixel wide at 100%
-	const PixelGrid g(rect, client_ui_unit());
+	// its lines and dots a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const PixelGrid g(rect, unit);
 	fill_line(view, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), dark);
 	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(0), dark);
 	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
@@ -1016,7 +1042,7 @@ NextControlLook::DrawSliderBar(BView* view, BRect rect,
 		view->FillRect(inside);
 	} else {
 		fill_stipple(view, inside, disabled ? grey(0xa0) : kGrooveDark,
-			kGrooveLight);
+			kGrooveLight, unit);
 	}
 
 	view->PopState();
