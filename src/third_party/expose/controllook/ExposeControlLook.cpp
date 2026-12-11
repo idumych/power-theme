@@ -22,6 +22,7 @@
 #include <View.h>
 
 #include "ExposeMarks.h"
+#include "UIScale.h"
 
 
 namespace BPrivate {
@@ -460,7 +461,11 @@ ExposeControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// the default button's rings fill what it grows by, 3 at 100%, each a
+	// pixel wide at 100%
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	const float unit = client_ui_unit();
+	const float inset = 2 + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -492,22 +497,21 @@ ExposeControlLook::DrawButtonFrame(BView* view, BRect& rect,
 				: kLightPalette.buttonOutline);
 		fill_rounded(view, shape.InsetByCopy(2, 2), kButtonRadius - 1,
 			background);
-		if (isDefault) {
-			ramp_ring(view, shape.InsetByCopy(2, 2), kAmberOuterTop,
-				kAmberOuterBottom);
-			ramp_ring(view, shape.InsetByCopy(3, 3), kAmberInnerTop,
-				kAmberInnerBottom);
-			ramp_ring(view, shape.InsetByCopy(4, 4), kAmberInnerTop,
-				kAmberInnerBottom);
+		for (int32 i = 0; i < (int32)growth; i++) {
+			const bool outer = i < unit;
+			ramp_ring(view, shape.InsetByCopy(2 + i, 2 + i),
+				outer ? kAmberOuterTop : kAmberInnerTop,
+				outer ? kAmberOuterBottom : kAmberInnerBottom);
 		}
 	} else {
 		if (isDefault) {
+			// a line, a gap and a line
 			fill_rounded(view, shape, kButtonRadius + 2, kDefaultLine);
-			fill_rounded(view, shape.InsetByCopy(1, 1), kButtonRadius + 1,
+			fill_rounded(view, shape.InsetByCopy(unit, unit), kButtonRadius + 1,
 				background);
-			fill_rounded(view, shape.InsetByCopy(2, 2), kButtonRadius + 1,
-				kDefaultLine);
-			shape.InsetBy(3, 3);
+			fill_rounded(view, shape.InsetByCopy(growth - unit, growth - unit),
+				kButtonRadius + 1, kDefaultLine);
+			shape.InsetBy(growth, growth);
 		}
 
 		fill_rounded(view, shape, kButtonRadius, pressed ? kSlateOutline

@@ -25,6 +25,7 @@
 #include <MenuItem.h>
 
 #include "MenuMargins.h"
+#include "UIScale.h"
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
@@ -1658,19 +1659,25 @@ DanoControlLook::_DrawDanoButtonFrame(BView* view, BRect& rect,
 		: kCorner;
 
 	if (isDefault) {
+		// the plate's line and shadows are a pixel wide at 100%, and it
+		// reaches out at each end by twice what the button grows by
+		const float unit = client_ui_unit();
+		const float growth = client_default_button_growth();
 		const BRect plate = extend_past_open_sides(rect, borders, 8);
-		fill_cut(view, plate, 2, disabled ? kDisabledLine : kBlack);
-		fill_cut(view, plate.InsetByCopy(1, 1), 1,
+		fill_cut(view, plate, (int32)(2 * unit),
+			disabled ? kDisabledLine : kBlack);
+		fill_cut(view, plate.InsetByCopy(unit, unit), (int32)unit,
 			disabled ? mix(kAccent, background, 0.6f) : kAccent);
 
-		BRect box(rect.left + 6, rect.top + 2, rect.right - 6, rect.bottom - 2);
+		BRect box(rect.left + 2 * growth, rect.top + 2 * unit,
+			rect.right - 2 * growth, rect.bottom - 2 * unit);
 		box = extend_past_open_sides(box, borders, 8);
 		if (!disabled) {
-			fill_cut(view, box.OffsetByCopy(2, 1), 2, kAccentFar);
-			fill_cut(view, box.OffsetByCopy(1, 1), 2, kAccentNear);
+			fill_cut(view, box.OffsetByCopy(2 * unit, unit), 2, kAccentFar);
+			fill_cut(view, box.OffsetByCopy(unit, unit), 2, kAccentNear);
 		}
 		draw_plate(view, box, outline, face, kAccentFar);
-		inset_by_borders(rect, 5, borders);
+		inset_by_borders(rect, 2 * unit + growth, borders);
 	} else {
 		BRect box(rect.left, rect.top + 2, rect.right - 2, rect.bottom - 2);
 		box = extend_past_open_sides(box, borders, 8);
