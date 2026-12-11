@@ -188,32 +188,57 @@ outline_color(uint32 flags)
 */
 static void
 draw_face(BView* view, const BRect& r, uint32 flags,
-	orientation orientation = B_HORIZONTAL)
+	orientation orientation = B_HORIZONTAL, float u = 1)
 {
 	if (!r.IsValid())
 		return;
 	const bool pressed = is_pressed(flags);
+	const PixelGrid g(r, u);
 	fill_shade(view, r, pressed ? kPressedTop : kFaceTop,
 		pressed ? kPressedBottom : kFaceBottom, orientation);
-	fill_line(view, r.left, r.top, r.right - 1, r.top,
+	fill_line(view, g.Left(0), g.Top(0), g.Right(1), g.TopEnd(0),
 		pressed ? kFaceShade : kWhite);
-	fill_line(view, r.left, r.top, r.left, r.bottom - 1,
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(1),
 		pressed ? kFaceShade : kWhite);
-	fill_line(view, r.left + 1, r.bottom, r.right, r.bottom,
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
 		pressed ? kWhite : kFaceShade);
-	fill_line(view, r.right, r.top + 1, r.right, r.bottom,
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(0),
 		pressed ? kWhite : kFaceShade);
 }
 
 
-//!	The sunk panel round a button or field, a pixel wide.
+/*!	A ring \a u pixels wide: \a topLeft along the top and left, which own
+	the corners they share with the others, and \a bottomRight along the
+	bottom and right.
+*/
 static void
-draw_sink(BView* view, const BRect& r)
+fill_ring(BView* view, const BRect& r, rgb_color topLeft,
+	rgb_color bottomRight, float u = 1)
 {
-	fill_line(view, r.left, r.top, r.right, r.top, kSinkInner);
-	fill_line(view, r.left, r.top, r.left, r.bottom, kSinkInner);
-	fill_line(view, r.left + 1, r.bottom, r.right, r.bottom, kSinkLight);
-	fill_line(view, r.right, r.top + 1, r.right, r.bottom, kSinkLight);
+	const PixelGrid g(r, u);
+	fill_line(view, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), topLeft);
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(0), topLeft);
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
+		bottomRight);
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(0),
+		bottomRight);
+}
+
+
+//!	The sunk panel round a button or field, a pixel wide at 100%.
+static void
+draw_sink(BView* view, const BRect& r, float u = 1)
+{
+	fill_ring(view, r, kSinkInner, kSinkLight, u);
+}
+
+
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 }
 
 
@@ -325,8 +350,9 @@ QNXControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float outline = isDefault ? 2 * unit() : 1;
-	const float inset = 2 + outline;
+	const float u = unit();
+	const float outline = (isDefault ? 2 : 1) * u;
+	const float inset = 2 * u + outline;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -337,16 +363,12 @@ QNXControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 
 	BRect r(rect);
-	fill_line(view, r.left, r.top, r.right, r.top, kSinkOuter);
-	fill_line(view, r.left, r.top, r.left, r.bottom, kSinkOuter);
-	fill_line(view, r.left + 1, r.bottom, r.right, r.bottom, background);
-	fill_line(view, r.right, r.top + 1, r.right, r.bottom, background);
-	r.InsetBy(1, 1);
-	draw_sink(view, r);
-	r.InsetBy(1, 1);
+	fill_ring(view, r, kSinkOuter, background, u);
+	r.InsetBy(u, u);
+	draw_sink(view, r, u);
+	r.InsetBy(u, u);
 	view->SetHighColor(outline_color(flags));
-	for (int32 i = 0; i < (int32)outline; i++)
-		view->StrokeRect(r.InsetByCopy(i, i));
+	stroke_rect(view, r, outline);
 
 	view->PopState();
 
@@ -388,11 +410,13 @@ QNXControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		return;
 	}
 
-	draw_face(view, rect, flags, orientation);
+	// its lines a pixel wide at 100%
+	const float u = unit();
+	draw_face(view, rect, flags, orientation, u);
 
 	view->PopState();
 
-	rect.InsetBy(1, 1);
+	rect.InsetBy(u, u);
 }
 
 
@@ -649,26 +673,26 @@ QNXControlLook::DrawCheckBox(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// its lines a pixel wide at 100%
+	const float u = unit();
 	BRect r(rect);
 	r.bottom = r.top + r.Width();
-	fill_line(view, r.left, r.top, r.right, r.top, kBoxOuter);
-	fill_line(view, r.left, r.top, r.left, r.bottom, kBoxOuter);
-	fill_line(view, r.left + 1, r.bottom, r.right, r.bottom, kBoxLight);
-	fill_line(view, r.right, r.top + 1, r.right, r.bottom, kBoxLight);
-	BRect box(r.InsetByCopy(1, 1));
+	fill_ring(view, r, kBoxOuter, kBoxLight, u);
+	BRect box(r.InsetByCopy(u, u));
 	view->SetHighColor(edge);
-	view->StrokeRect(box);
-	const BRect inside(box.InsetByCopy(1, 1));
+	stroke_rect(view, box, u);
+	const BRect inside(box.InsetByCopy(u, u));
+	const PixelGrid g(inside, u);
 	fill_line(view, inside.left, inside.top, inside.right, inside.bottom,
 		down ? kBoxDown : kWhite);
-	fill_line(view, inside.left, inside.top, inside.left, inside.top,
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.TopEnd(0),
 		kBoxCorner);
-	fill_line(view, inside.right, inside.top, inside.right, inside.top,
+	fill_line(view, g.RightStart(0), g.Top(0), g.Right(0), g.TopEnd(0),
 		kBoxCorner);
-	fill_line(view, inside.left, inside.bottom, inside.left, inside.bottom,
+	fill_line(view, g.Left(0), g.BottomStart(0), g.LeftEnd(0), g.Bottom(0),
 		kBoxCorner);
-	fill_line(view, inside.right, inside.bottom, inside.right, inside.bottom,
-		kBoxCorner);
+	fill_line(view, g.RightStart(0), g.BottomStart(0), g.Right(0),
+		g.Bottom(0), kBoxCorner);
 
 	const BRect cross(inside.InsetByCopy(2, 2));
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
@@ -962,35 +986,30 @@ QNXControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// three lines, each a pixel wide at 100%
+	const float u = unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(3, 3);
+		rect.InsetBy(3 * u, 3 * u);
 		return;
 	}
 
 	view->PushState();
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const bool focused = (flags & B_FOCUSED) != 0 && !disabled;
-	draw_sink(view, rect);
+	draw_sink(view, rect, u);
 	view->SetHighColor(outline_color(flags));
-	view->StrokeRect(rect.InsetByCopy(1, 1));
-	const BRect inside(rect.InsetByCopy(2, 2));
+	stroke_rect(view, rect.InsetByCopy(u, u), u);
+	const BRect inside(rect.InsetByCopy(2 * u, 2 * u));
 	const rgb_color line = focused ? ui_color(B_KEYBOARD_NAVIGATION_COLOR)
 		: kFieldShade;
 	if (focused) {
 		view->SetHighColor(line);
-		view->StrokeRect(inside);
-	} else {
-		fill_line(view, inside.left, inside.top, inside.right, inside.top, line);
-		fill_line(view, inside.left, inside.top, inside.left, inside.bottom,
-			line);
-		fill_line(view, inside.left + 1, inside.bottom, inside.right,
-			inside.bottom, ui_color(B_DOCUMENT_BACKGROUND_COLOR));
-		fill_line(view, inside.right, inside.top + 1, inside.right,
-			inside.bottom, ui_color(B_DOCUMENT_BACKGROUND_COLOR));
-	}
+		stroke_rect(view, inside, u);
+	} else
+		fill_ring(view, inside, line, ui_color(B_DOCUMENT_BACKGROUND_COLOR), u);
 	view->PopState();
 
-	rect.InsetBy(3, 3);
+	rect.InsetBy(3 * u, 3 * u);
 }
 
 

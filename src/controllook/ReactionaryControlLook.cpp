@@ -167,12 +167,14 @@ inset_by_borders(BRect& rect, float inset, uint32 borders)
 /*!	A one pixel bevel: \a topLeft along the top and left, \a bottomRight
 	along the bottom and right, which own the two corners they share with
 	the others. Only \a borders are drawn, and \a rect is inset past them.
+	Each pixel of it is a block \a unit pixels square.
 */
 static void
 draw_bevel(BView* view, BRect& rect, const rgb_color& topLeft,
-	const rgb_color& bottomRight, uint32 borders = BControlLook::B_ALL_BORDERS)
+	const rgb_color& bottomRight, uint32 borders = BControlLook::B_ALL_BORDERS,
+	float unit = 1)
 {
-	if (!rect.IsValid())
+	if (!rect.IsValid() || unit < 1)
 		return;
 
 	const bool left = (borders & BControlLook::B_LEFT_BORDER) != 0;
@@ -180,32 +182,38 @@ draw_bevel(BView* view, BRect& rect, const rgb_color& topLeft,
 	const bool right = (borders & BControlLook::B_RIGHT_BORDER) != 0;
 	const bool bottom = (borders & BControlLook::B_BOTTOM_BORDER) != 0;
 
-	view->BeginLineArray(4);
+	const PixelGrid g(rect, unit);
+	view->PushState();
+	view->SetHighColor(topLeft);
 	if (top) {
-		view->AddLine(rect.LeftTop(),
-			BPoint(right ? rect.right - 1 : rect.right, rect.top), topLeft);
+		view->FillRect(BRect(g.Left(0), g.Top(0),
+			right ? g.Right(1) : g.Right(0), g.TopEnd(0)));
 	}
 	if (left) {
-		view->AddLine(rect.LeftTop(),
-			BPoint(rect.left, bottom ? rect.bottom - 1 : rect.bottom), topLeft);
+		view->FillRect(BRect(g.Left(0), g.Top(0), g.LeftEnd(0),
+			bottom ? g.Bottom(1) : g.Bottom(0)));
 	}
+	view->SetHighColor(bottomRight);
 	if (right)
-		view->AddLine(rect.RightTop(), rect.RightBottom(), bottomRight);
-	if (bottom)
-		view->AddLine(rect.LeftBottom(), rect.RightBottom(), bottomRight);
-	view->EndLineArray();
+		view->FillRect(BRect(g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0)));
+	if (bottom) {
+		view->FillRect(BRect(g.Left(0), g.BottomStart(0), g.Right(0),
+			g.Bottom(0)));
+	}
+	view->PopState();
 
-	inset_by_borders(rect, 1, borders);
+	inset_by_borders(rect, unit, borders);
 }
 
 
 //! A push button's bevel: white and dark grey outside, face and grey inside.
 static void
 draw_raised(BView* view, BRect& rect, const rgb_color& face,
-	uint32 borders = BControlLook::B_ALL_BORDERS)
+	uint32 borders = BControlLook::B_ALL_BORDERS, float unit = 1)
 {
-	draw_bevel(view, rect, highlight_color(), dark_shadow_color(), borders);
-	draw_bevel(view, rect, face, shadow_color(), borders);
+	draw_bevel(view, rect, highlight_color(), dark_shadow_color(), borders,
+		unit);
+	draw_bevel(view, rect, face, shadow_color(), borders, unit);
 }
 
 
@@ -224,10 +232,10 @@ draw_raised_window(BView* view, BRect& rect, const rgb_color& face,
 //! A field's sunken bevel: grey and white outside, dark grey and face inside.
 static void
 draw_sunken(BView* view, BRect& rect, const rgb_color& face,
-	uint32 borders = BControlLook::B_ALL_BORDERS)
+	uint32 borders = BControlLook::B_ALL_BORDERS, float unit = 1)
 {
-	draw_bevel(view, rect, shadow_color(), highlight_color(), borders);
-	draw_bevel(view, rect, dark_shadow_color(), face, borders);
+	draw_bevel(view, rect, shadow_color(), highlight_color(), borders, unit);
+	draw_bevel(view, rect, dark_shadow_color(), face, borders, unit);
 }
 
 
@@ -617,7 +625,8 @@ ReactionaryControlLook::DrawCheckBox(BView* view, BRect& rect,
 	const bool clicked = (flags & B_CLICKED) != 0;
 
 	view->PushState();
-	draw_sunken(view, rect, face_color());
+	// the bevel's lines a pixel wide at 100%
+	draw_sunken(view, rect, face_color(), B_ALL_BORDERS, client_ui_unit());
 	view->SetHighColor(disabled || clicked ? face_color() : field_color());
 	view->FillRect(rect);
 
@@ -1187,13 +1196,16 @@ ReactionaryControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// each line a pixel wide at 100%
+	const float unit = client_ui_unit();
 	view->PushState();
 	if ((flags & B_DISABLED) == 0 && (flags & B_INVALID) != 0) {
 		const rgb_color failure = ui_color(B_FAILURE_COLOR);
-		draw_bevel(view, rect, shadow_color(), highlight_color(), borders);
-		draw_bevel(view, rect, failure, failure, borders);
+		draw_bevel(view, rect, shadow_color(), highlight_color(), borders,
+			unit);
+		draw_bevel(view, rect, failure, failure, borders, unit);
 	} else
-		draw_sunken(view, rect, base, borders);
+		draw_sunken(view, rect, base, borders, unit);
 	view->PopState();
 }
 
@@ -1307,25 +1319,26 @@ ReactionaryControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 		return;
 	}
 
+	// the bevel's pixels, and the default button's line, are blocks this
+	// wide
+	const float unit = client_ui_unit();
+
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
 		// in what the button grows by, 3 at 100%: the background, then a
 		// black line a pixel wide at 100%
 		const float growth = client_default_button_growth();
-		const float line = std::max(1.0f, roundf(client_ui_scale()));
-		for (int32 i = 0; i < (int32)(growth - line); i++)
-			draw_bevel(view, rect, behind, behind, borders);
-		for (int32 i = 0; i < (int32)line; i++)
-			draw_bevel(view, rect, kBlack, kBlack, borders);
+		draw_bevel(view, rect, behind, behind, borders, growth - unit);
+		draw_bevel(view, rect, kBlack, kBlack, borders, unit);
 	}
 
 	if (pressed) {
 		if ((flags & B_DEFAULT_BUTTON) == 0)
-			draw_bevel(view, rect, kBlack, kBlack, borders);
-		draw_bevel(view, rect, shadow_color(), shadow_color(), borders);
+			draw_bevel(view, rect, kBlack, kBlack, borders, unit);
+		draw_bevel(view, rect, shadow_color(), shadow_color(), borders, unit);
 		if ((flags & B_DEFAULT_BUTTON) != 0)
-			draw_bevel(view, rect, face, face, borders);
+			draw_bevel(view, rect, face, face, borders, unit);
 	} else
-		draw_raised(view, rect, face, borders);
+		draw_raised(view, rect, face, borders, unit);
 
 	view->PopState();
 }
