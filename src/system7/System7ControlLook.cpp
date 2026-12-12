@@ -68,6 +68,41 @@ fill_line(BView* view, float left, float top, float right, float bottom,
 }
 
 
+/*!	A checkerboard of two greys, its squares \a unit pixels across and lined
+	up with the view's origin as the pattern's are.
+*/
+static void
+fill_stipple(BView* view, const BRect& r, rgb_color dark, rgb_color light,
+	float unit)
+{
+	if (!r.IsValid())
+		return;
+	if (unit <= 1) {
+		view->SetHighColor(dark);
+		view->SetLowColor(light);
+		view->FillRect(r, kStipple);
+		return;
+	}
+
+	view->SetHighColor(light);
+	view->FillRect(r);
+	view->SetHighColor(dark);
+	const int32 u = (int32)unit;
+	const int32 firstColumn = (int32)floorf(r.left / u);
+	const int32 lastColumn = (int32)floorf(r.right / u);
+	const int32 firstRow = (int32)floorf(r.top / u);
+	const int32 lastRow = (int32)floorf(r.bottom / u);
+	for (int32 row = firstRow; row <= lastRow; row++) {
+		// the pattern's dark squares are where column and row add up even
+		int32 column = firstColumn + (((firstColumn + row) % 2) != 0 ? 1 : 0);
+		for (; column <= lastColumn; column += 2) {
+			view->FillRect(BRect(column * u, row * u, column * u + u - 1,
+				row * u + u - 1) & r);
+		}
+	}
+}
+
+
 //!	A rectangle's outline, \a width pixels wide, in the high colour.
 static void
 stroke_rect(BView* view, const BRect& rect, float width)
@@ -164,7 +199,7 @@ draw_triangle(BView* view, const BRect& rect, int32 direction,
 */
 static void
 draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
-	const rgb_color& color, bool filled)
+	const rgb_color& color, bool filled, float unit = 1)
 {
 	// each row's outline, and the columns filled inside it, pointing up
 	static const char* const kRows[] = {
@@ -183,8 +218,10 @@ draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
 	const int32 columns = 12;
 	const bool across = direction == BControlLook::B_LEFT_ARROW
 		|| direction == BControlLook::B_RIGHT_ARROW;
-	const float width = across ? rows : columns;
-	const float height = across ? columns : rows;
+	// each of its pixels a block unit pixels square
+	const float u = unit;
+	const float width = (across ? rows : columns) * u;
+	const float height = (across ? columns : rows) * u;
 	const float left = floorf((rect.left + rect.right + 1 - width) / 2);
 	const float top = floorf((rect.top + rect.bottom + 1 - height) / 2);
 
@@ -210,7 +247,8 @@ draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
 					x = column; y = row;
 					break;
 			}
-			view->FillRect(BRect(left + x, top + y, left + x, top + y));
+			view->FillRect(BRect(left + x * u, top + y * u,
+				left + x * u + u - 1, top + y * u + u - 1));
 		}
 	}
 	view->PopState();
@@ -324,11 +362,12 @@ System7ControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_triangle(view, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom), B_DOWN_ARROW,
-		is_pressed(flags) ? kWhite : line_color(flags), 5, 5);
+	draw_triangle(view, BRect(area.right - 12 * unit, area.top,
+		area.right - 2 * unit, area.bottom), B_DOWN_ARROW,
+		is_pressed(flags) ? kWhite : line_color(flags), 5 * unit, 5 * unit);
 	view->PopState();
 }
 
@@ -656,29 +695,33 @@ System7ControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// the line and the arrow's pixels a pixel wide at 100%
+	const float u = client_ui_unit();
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom, kArrowFace);
 	switch (direction) {
 		case B_UP_ARROW:
-			fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom,
-				kBlack);
-			rect.bottom--;
+			fill_line(view, rect.left, rect.bottom - u + 1, rect.right,
+				rect.bottom, kBlack);
+			rect.bottom -= u;
 			break;
 		case B_DOWN_ARROW:
-			fill_line(view, rect.left, rect.top, rect.right, rect.top, kBlack);
-			rect.top++;
+			fill_line(view, rect.left, rect.top, rect.right, rect.top + u - 1,
+				kBlack);
+			rect.top += u;
 			break;
 		case B_LEFT_ARROW:
-			fill_line(view, rect.right, rect.top, rect.right, rect.bottom,
-				kBlack);
-			rect.right--;
+			fill_line(view, rect.right - u + 1, rect.top, rect.right,
+				rect.bottom, kBlack);
+			rect.right -= u;
 			break;
 		case B_RIGHT_ARROW:
-			fill_line(view, rect.left, rect.top, rect.left, rect.bottom, kBlack);
-			rect.left++;
+			fill_line(view, rect.left, rect.top, rect.left + u - 1,
+				rect.bottom, kBlack);
+			rect.left += u;
 			break;
 	}
 	draw_scroll_arrow(view, rect, direction,
-		disabled ? kArrowDisabled : kBlack, down && !disabled);
+		disabled ? kArrowDisabled : kBlack, down && !disabled, u);
 
 	view->PopState();
 }
@@ -708,11 +751,8 @@ System7ControlLook::DrawScrollBarBackground(BView* view, BRect& rect,
 	view->PushState();
 	if ((flags & B_DISABLED) != 0)
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom, kTrack);
-	else {
-		view->SetHighColor(kTrackDark);
-		view->SetLowColor(kTrack);
-		view->FillRect(rect, kStipple);
-	}
+	else
+		fill_stipple(view, rect, kTrackDark, kTrack, client_ui_unit());
 	view->PopState();
 }
 
@@ -741,19 +781,26 @@ System7ControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 
 	// the black lines along the track's sides are the bar's border; the
 	// thumb has its own along its ends
+	// (as wide as BScrollBar leaves them: the scale, rounded down); its own
+	// lines a pixel wide at 100%
+	const float border = floorf(std::max(1.0f, client_ui_scale()) + 0.001f);
+	const float u = client_ui_unit();
 	BRect t(rect);
 	if (orientation == B_VERTICAL)
-		t.InsetBy(-1, 0);
+		t.InsetBy(-border, 0);
 	else
-		t.InsetBy(0, -1);
+		t.InsetBy(0, -border);
 	view->SetHighColor(kBlack);
-	view->StrokeRect(t);
-	const BRect f(t.InsetByCopy(1, 1));
+	stroke_rect(view, t, u);
+	const BRect f(t.InsetByCopy(u, u));
+	const PixelGrid g(f, u);
 	fill_line(view, f.left, f.top, f.right, f.bottom, kLight);
-	fill_line(view, f.left, f.top, f.right - 1, f.top, kWhite);
-	fill_line(view, f.left, f.top, f.left, f.bottom - 1, kWhite);
-	fill_line(view, f.left + 1, f.bottom, f.right, f.bottom, kShade);
-	fill_line(view, f.right, f.top + 1, f.right, f.bottom, kShade);
+	fill_line(view, g.Left(0), g.Top(0), g.Right(1), g.TopEnd(0), kWhite);
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(1), kWhite);
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
+		kShade);
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(0),
+		kShade);
 
 	view->PopState();
 }
@@ -762,7 +809,7 @@ System7ControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 System7ControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 15;
+	return roundf(15 * client_ui_scale());
 }
 
 
