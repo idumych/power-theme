@@ -152,30 +152,33 @@ draw_updown_arrows(BView* view, const BRect& area, const rgb_color& color,
 
 
 static void
-draw_arrow(BView* view, const BRect& rect, int32 direction, const rgb_color& color)
+draw_arrow(BView* view, const BRect& rect, int32 direction, const rgb_color& color,
+	float unit = 1)
 {
+	// each of its pixels unit pixels square, around the same middle
+	const float u = unit;
 	view->SetHighColor(color);
-	const float centreX = floorf((rect.left + rect.right) / 2);
-	const float centreY = floorf((rect.top + rect.bottom) / 2);
+	const float centreX = floorf((rect.left + rect.right + 1 - u) / 2);
+	const float centreY = floorf((rect.top + rect.bottom + 1 - u) / 2);
 	for (int32 step = 0; step < 4; step++) {
-		const float at = step - 2;
-		const float half = step;
+		const float at = (step - 2) * u;
+		const float half = step * u;
 		switch (direction) {
 			case BControlLook::B_UP_ARROW:
 				view->FillRect(BRect(centreX - half, centreY + at,
-					centreX + half + 1, centreY + at));
+					centreX + half + 2 * u - 1, centreY + at + u - 1));
 				break;
 			case BControlLook::B_DOWN_ARROW:
-				view->FillRect(BRect(centreX - half, centreY - at + 1,
-					centreX + half + 1, centreY - at + 1));
+				view->FillRect(BRect(centreX - half, centreY - at + u,
+					centreX + half + 2 * u - 1, centreY - at + 2 * u - 1));
 				break;
 			case BControlLook::B_LEFT_ARROW:
 				view->FillRect(BRect(centreX + at, centreY - half,
-					centreX + at, centreY + half + 1));
+					centreX + at + u - 1, centreY + half + 2 * u - 1));
 				break;
 			case BControlLook::B_RIGHT_ARROW:
-				view->FillRect(BRect(centreX - at + 1, centreY - half,
-					centreX - at + 1, centreY + half + 1));
+				view->FillRect(BRect(centreX - at + u, centreY - half,
+					centreX - at + 2 * u - 1, centreY + half + 2 * u - 1));
 				break;
 		}
 	}
@@ -641,13 +644,15 @@ PlatinumControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// its outline a pixel wide at 100%
+	const float unit = client_ui_unit();
 	view->SetHighColor(kBlack);
-	view->StrokeRect(rect);
-	BRect inside = rect.InsetByCopy(1, 1);
+	stroke_rect(view, rect, unit);
+	BRect inside = rect.InsetByCopy(unit, unit);
 	view->SetHighColor(kGutter);
 	view->FillRect(inside);
 
-	if (progressPosition > rect.left + 1) {
+	if (progressPosition > rect.left + unit) {
 		BRect bar(inside);
 		bar.right = std::min(progressPosition - 1, inside.right);
 		if (bar.IsValid()) {
@@ -787,15 +792,17 @@ PlatinumControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// each of its pixels at 100% a block unit pixels square
+	const float unit = client_ui_unit();
 	view->SetHighColor(down ? kPressedFace : kFace);
 	view->FillRect(rect);
 	if (down)
-		bevel(view, rect, kPressedLine, kPressedLight);
+		bevel(view, rect, kPressedLine, kPressedLight, unit);
 	else if (!disabled)
-		bevel(view, rect, kWhite, kGutter);
+		bevel(view, rect, kWhite, kGutter, unit);
 
 	draw_arrow(view, rect, direction, disabled ? kTrough
-		: down ? kWhite : kBlack);
+		: down ? kWhite : kBlack, unit);
 
 	view->PopState();
 }
@@ -826,19 +833,21 @@ PlatinumControlLook::DrawScrollBarBackground(BView* view, BRect& rect,
 	view->FillRect(rect);
 
 	if (!disabled) {
-		// sunk in, with its shadow along the side the light comes from
+		// sunk in, with its shadow along the side the light comes from, two
+		// lines a pixel wide at 100%
+		const PixelGrid g(rect, client_ui_unit());
 		view->SetHighColor(kShade);
 		if (orientation == B_VERTICAL)
-			view->FillRect(BRect(rect.left, rect.top, rect.left, rect.bottom));
+			view->FillRect(BRect(g.Left(0), rect.top, g.LeftEnd(0), rect.bottom));
 		else
-			view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top));
+			view->FillRect(BRect(rect.left, g.Top(0), rect.right, g.TopEnd(0)));
 		view->SetHighColor(kTroughShade);
 		if (orientation == B_VERTICAL) {
-			view->FillRect(BRect(rect.left + 1, rect.top, rect.left + 1,
+			view->FillRect(BRect(g.Left(1), rect.top, g.LeftEnd(1),
 				rect.bottom));
 		} else {
-			view->FillRect(BRect(rect.left, rect.top + 1, rect.right,
-				rect.top + 1));
+			view->FillRect(BRect(rect.left, g.Top(1), rect.right,
+				g.TopEnd(1)));
 		}
 	}
 
@@ -860,34 +869,38 @@ PlatinumControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const bool pressed = (flags & (B_ACTIVATED | B_HOVER)) != 0;
 
+	// each of its pixels at 100% a block u pixels square
+	const float u = client_ui_unit();
 	view->SetHighColor(kBlack);
-	view->StrokeRect(rect);
-	BRect inside = rect.InsetByCopy(1, 1);
+	stroke_rect(view, rect, u);
+	BRect inside = rect.InsetByCopy(u, u);
 	view->SetHighColor(disabled ? kFace : pressed ? kLavenderShade : kLavender);
 	view->FillRect(inside);
 
 	if (!disabled) {
-		bevel(view, inside, kLavenderLight, kLavenderShade);
+		bevel(view, inside, kLavenderLight, kLavenderShade, u);
 
 		// its grip, across the way it moves
 		const int32 lines = 4;
-		const float gap = 2;
+		const float gap = 2 * u;
 		if (orientation == B_VERTICAL) {
-			const float middle = floorf((rect.top + rect.bottom) / 2);
-			if (rect.Height() > lines * gap + 8) {
+			const float middle = floorf((rect.top + rect.bottom + 1 - u) / 2);
+			if (rect.Height() > lines * gap + 8 * u) {
 				for (int32 i = 0; i < lines; i++) {
 					const float y = middle - (lines - 1) * gap / 2 + i * gap;
 					view->SetHighColor(kDeepBlue);
-					view->FillRect(BRect(inside.left + 2, y, inside.right - 2, y));
+					view->FillRect(BRect(inside.left + 2 * u, y,
+						inside.right - 2 * u, y + u - 1));
 				}
 			}
 		} else {
-			const float middle = floorf((rect.left + rect.right) / 2);
-			if (rect.Width() > lines * gap + 8) {
+			const float middle = floorf((rect.left + rect.right + 1 - u) / 2);
+			if (rect.Width() > lines * gap + 8 * u) {
 				for (int32 i = 0; i < lines; i++) {
 					const float x = middle - (lines - 1) * gap / 2 + i * gap;
 					view->SetHighColor(kDeepBlue);
-					view->FillRect(BRect(x, inside.top + 2, x, inside.bottom - 2));
+					view->FillRect(BRect(x, inside.top + 2 * u, x + u - 1,
+						inside.bottom - 2 * u));
 				}
 			}
 		}
