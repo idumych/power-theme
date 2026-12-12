@@ -14,10 +14,9 @@ or as [Mac OS X Leopard](#the-leopard-shell). On Renku OS it follows the
 [user interface scale](#hidpi), from 100% to 300%.
 
 > **[Download Power Theme 1.4](https://github.com/idumych/power-theme/releases/tag/v1.4)**
-> for Renku OS, x86_64 and arm64:
-> `pkgman install ./powertheme-1.4-1-x86_64.hpkg` or
-> `pkgman install ./powertheme-1.4-1-arm64.hpkg`.
-> 1.4 is for Renku OS only. On Haiku R1/beta6, use
+> for Renku OS x86_64:
+> `pkgman install ./powertheme-1.4-1-x86_64.hpkg`.
+> The arm64 package follows soon. 1.4 is for Renku OS only. On Haiku R1/beta6, use
 > [1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3); on
 > VitruvianOS, the [1.3.4 .deb](https://github.com/idumych/power-theme/releases/tag/v1.3.4).
 > See [Status](#status) for what was tested where.
@@ -259,7 +258,7 @@ system, here with the bundled headers, which match this Renku build.
 | HiDPI | Tested in Renku OS VMs (QEMU/KVM, 2560 × 1600) running a build with the user interface scale: every theme at 100, 125, 150, 175 and 200%, live and opened fresh, compared with its 100% picture enlarged, and back to 100%; BeOS-style tabs on and off; themes applied in a loop with the Leopard shell on while the scale changed every 50 ms for 5 minutes, without a crash |
 | Themes at 100% | Compared with a build from just before the HiDPI work, theme by theme: the same window pixels, apart from the fixes listed in the release notes and Tidy's refined scroll bars |
 | Renku OS x86_64 package | The 1.4 package, tested on Renku OS x86_64 in QEMU/KVM before release |
-| Renku OS arm64 package | The 1.4 package, tested on Renku OS's arm64 nightly in emulated arm64 (QEMU), not on real hardware |
+| Renku OS arm64 package | Not out yet: it follows 1.4's x86_64 package |
 | Haiku R1/beta6 | 1.4 not tested there; 1.3.3 is the release for Haiku |
 | VitruvianOS | 1.4 not built for it; 1.3.4 is the release there, without HiDPI |
 
@@ -278,19 +277,18 @@ Known limits of HiDPI in 1.4:
 | Platform | State |
 |---|---|
 | Renku OS x86_64 | 1.4: `powertheme-1.4-1-x86_64.hpkg`. HiDPI on builds with the user interface scale ([#1228](https://github.com/RenkuOS/Source/pull/1228)); on other builds, everything as before at 100% |
-| Renku OS arm64 | 1.4: `powertheme-1.4-1-arm64.hpkg`, the same; tested on emulated arm64 only |
-| Haiku R1/beta6 (x86_64) | [1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3); 1.4 is Renku OS only, at the user's request |
+| Renku OS arm64 | Coming soon; until then, no arm64 package |
+| Haiku R1/beta6 (x86_64) | [1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3); 1.4 is for Renku OS only |
 | VitruvianOS (amd64) | [1.3.4](https://github.com/idumych/power-theme/releases/tag/v1.3.4) `.deb`, the previous release, without HiDPI ([below](#on-vitruvianos)) |
 | Linux, with Hokku | From source, or the Arch package's PKGBUILD ([below](#on-linux-with-hokku)); not part of this release |
 
 ## Install
 
-Power Theme 1.4 comes as a package for Renku OS, x86_64 and arm64, on the
+Power Theme 1.4 comes as a package for Renku OS x86_64 (arm64 follows soon), on the
 [releases page](https://github.com/idumych/power-theme/releases/tag/v1.4):
 
 ```sh
-pkgman install ./powertheme-1.4-1-x86_64.hpkg   # x86_64
-pkgman install ./powertheme-1.4-1-arm64.hpkg    # arm64
+pkgman install ./powertheme-1.4-1-x86_64.hpkg
 ```
 
 On Haiku R1/beta6, install

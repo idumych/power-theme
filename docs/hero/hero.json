@@ -2,7 +2,7 @@
   "name": "power-theme",
   "title": ["One click,", "a whole new look."],
   "subtitle": ["A theme manager for Renku OS and Haiku: window", "borders, controls, colours, fonts and icons."],
-  "chips": [["Renku OS", "x86_64 · arm64"], ["HiDPI", "100–300%"], ["Theme Manager", "themes"], ["freedesktop", "icons"]],
+  "chips": [["Renku OS", "x86_64"], ["HiDPI", "100–300%"], ["Theme Manager", "themes"], ["freedesktop", "icons"]],
   "footer": "Power Theme 1.4  ·  HiDPI  ·  Photon and Leopard shells",
   "style": "beos",
   "cards": [
