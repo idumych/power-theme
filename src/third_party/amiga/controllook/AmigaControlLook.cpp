@@ -20,6 +20,7 @@
 #include <Button.h>
 #include <InterfaceDefs.h>
 #include <Menu.h>
+#include <MenuField.h>
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
@@ -332,7 +333,8 @@ AmigaControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		const bool active = (flags & B_ACTIVATED) != 0;
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 			active ? kBlue : kWhite);
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom, kBlue);
+		fill_line(view, rect.left, rect.bottom - client_ui_unit() + 1,
+			rect.right, rect.bottom, kBlue);
 		view->PopState();
 		return;
 	}
@@ -362,11 +364,13 @@ AmigaControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	// the arrow's pixels a pixel square at 100%
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_triangle(view, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom), B_DOWN_ARROW,
-		is_pressed(flags) ? kOrange : blue_line(flags), 5, 5);
+	draw_triangle(view, BRect(area.right - 12 * unit, area.top,
+		area.right - 2 * unit, area.bottom), B_DOWN_ARROW,
+		is_pressed(flags) ? kOrange : blue_line(flags), 5 * unit, 5 * unit);
 	view->PopState();
 }
 
@@ -421,6 +425,17 @@ AmigaControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 }
 
 
+/*!	How wide a scroll bar's border and the lines across it are, a pixel at
+	100%: as wide as BScrollBar keeps its buttons and thumb in from its edge,
+	the scale rounded down.
+*/
+static float
+scroll_bar_line()
+{
+	return std::max(1.0f, floorf(client_ui_scale() + 0.001f));
+}
+
+
 /*!	A white box with a black outline and a shadow a pixel wide along its right
 	and bottom. Haiku draws the field's background in its menu bar, a view two
 	pixels inside this rectangle, so the edges are drawn here.
@@ -458,12 +473,15 @@ AmigaControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 
 	// redraws the field inside its menu bar, which Haiku clears first and
-	// places 2 pixels inside it; the outlines a pixel wide at 100%, so at
-	// the scale they reach further in
+	// places 2 pixels inside it (Renku scales that, to whole pixels); the
+	// outlines a pixel wide at 100%, so at the scale they may reach further
+	// in
 	const float unit = client_ui_unit();
-	draw_button(view, rect.InsetByCopy(-2, -2),
+	const float margin = dynamic_cast<BMenuField*>(view->Parent()) != NULL
+		? view->Frame().top : 2;
+	draw_button(view, rect.InsetByCopy(-margin, -margin),
 		flags & ~(B_ACTIVATED | B_CLICKED), unit);
-	rect.InsetBy(2 * unit - 2, 2 * unit - 2);
+	rect.InsetBy(2 * unit - margin, 2 * unit - margin);
 
 	if (popupIndicator) {
 		BRect indicator(rect);
@@ -496,26 +514,32 @@ AmigaControlLook::DrawMenuBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the line a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
 	if ((borders & B_LEFT_BORDER) != 0)
-		fill_line(view, rect.left, rect.top, rect.left, rect.bottom, kBlue);
-	if ((borders & B_RIGHT_BORDER) != 0)
-		fill_line(view, rect.right, rect.top, rect.right, rect.bottom, kBlue);
+		fill_line(view, rect.left, rect.top, rect.left + u - 1, rect.bottom, kBlue);
+	if ((borders & B_RIGHT_BORDER) != 0) {
+		fill_line(view, rect.right - u + 1, rect.top, rect.right, rect.bottom,
+			kBlue);
+	}
 	if ((borders & B_TOP_BORDER) != 0)
-		fill_line(view, rect.left, rect.top, rect.right, rect.top, kBlue);
-	if ((borders & B_BOTTOM_BORDER) != 0)
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom, kBlue);
+		fill_line(view, rect.left, rect.top, rect.right, rect.top + u - 1, kBlue);
+	if ((borders & B_BOTTOM_BORDER) != 0) {
+		fill_line(view, rect.left, rect.bottom - u + 1, rect.right, rect.bottom,
+			kBlue);
+	}
 	view->PopState();
 
 	if ((borders & B_LEFT_BORDER) != 0)
-		rect.left++;
+		rect.left += u;
 	if ((borders & B_RIGHT_BORDER) != 0)
-		rect.right--;
+		rect.right -= u;
 	if ((borders & B_TOP_BORDER) != 0)
-		rect.top++;
+		rect.top += u;
 	if ((borders & B_BOTTOM_BORDER) != 0)
-		rect.bottom--;
+		rect.bottom -= u;
 }
 
 
@@ -549,14 +573,16 @@ AmigaControlLook::DrawStatusBar(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the outline and the margin inside it a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
 	view->SetHighColor(kBlue);
-	view->StrokeRect(rect);
-	const BRect well(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect, u);
+	const BRect well(rect.InsetByCopy(u, u));
 	fill_line(view, well.left, well.top, well.right, well.bottom, kWhite);
 	if (progressPosition > well.left) {
-		fill_line(view, well.left + 1, well.top + 1,
-			std::min(progressPosition, well.right - 1), well.bottom - 1,
+		fill_line(view, well.left + u, well.top + u,
+			std::min(progressPosition, well.right - u), well.bottom - u,
 			barColor);
 	}
 	view->PopState();
@@ -643,7 +669,7 @@ AmigaControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(kBlue);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, scroll_bar_line());
 	view->PopState();
 }
 
@@ -668,24 +694,28 @@ AmigaControlLook::DrawScrollBarButton(BView* view, BRect rect,
 
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 		down && !disabled ? kBlack : kWhite);
+	// the line a pixel wide at 100%, as wide as BScrollBar's border
+	const float line = scroll_bar_line();
 	switch (direction) {
 		case B_UP_ARROW:
-			fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom,
-				kBlue);
-			rect.bottom--;
+			fill_line(view, rect.left, rect.bottom - line + 1, rect.right,
+				rect.bottom, kBlue);
+			rect.bottom -= line;
 			break;
 		case B_DOWN_ARROW:
-			fill_line(view, rect.left, rect.top, rect.right, rect.top, kBlue);
-			rect.top++;
+			fill_line(view, rect.left, rect.top, rect.right,
+				rect.top + line - 1, kBlue);
+			rect.top += line;
 			break;
 		case B_LEFT_ARROW:
-			fill_line(view, rect.right, rect.top, rect.right, rect.bottom,
-				kBlue);
-			rect.right--;
+			fill_line(view, rect.right - line + 1, rect.top, rect.right,
+				rect.bottom, kBlue);
+			rect.right -= line;
 			break;
 		case B_RIGHT_ARROW:
-			fill_line(view, rect.left, rect.top, rect.left, rect.bottom, kBlue);
-			rect.left++;
+			fill_line(view, rect.left, rect.top, rect.left + line - 1,
+				rect.bottom, kBlue);
+			rect.left += line;
 			break;
 	}
 	draw_scroll_arrow(view, rect, direction,
@@ -739,8 +769,10 @@ AmigaControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	BRect track(rect);
 	DrawScrollBarBackground(view, track, updateRect, base, flags, orientation);
 	if ((flags & B_DISABLED) == 0) {
-		// a blue knob, a white margin round it inside the track
-		BRect knob(rect.InsetByCopy(2, 2));
+		// a blue knob, a white margin round it inside the track, 2 pixels
+		// at 100%
+		const float u = client_ui_unit();
+		BRect knob(rect.InsetByCopy(2 * u, 2 * u));
 		if (knob.IsValid())
 			fill_line(view, knob.left, knob.top, knob.right, knob.bottom, kBlue);
 	}
@@ -907,12 +939,14 @@ AmigaControlLook::DrawGroupFrame(BView* view, BRect& rect,
 		return;
 	}
 
+	// the line and the gap inside it a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
 	view->SetHighColor(kBlue);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, u);
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * u, 2 * u);
 }
 
 

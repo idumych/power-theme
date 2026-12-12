@@ -128,6 +128,10 @@ private:
 			float				_TabWidth(const Decorator::Tab* tab) const;
 			bool				_IsSmall() const;
 			float				_Scale() const;
+			float				_S(float value) const;
+			float				_Unit() const;
+			float				_U(float value) const;
+			float				_ButtonSize() const;
 			float				_TitleHeight() const;
 			void				_LayoutTabs();
 			bool				_HasResizeCorner() const;
@@ -138,6 +142,9 @@ private:
 			void				_ExcludeCorner(BRegion* region, float x,
 									float y, int32 xDirection,
 									int32 yDirection) const;
+			rgb_color			_ButtonPixel(const uint32* pixels,
+									int32 size, int32 drawn, int32 x,
+									int32 y, rgb_color under) const;
 			void				_DrawCorner(float x, float y, int32 xDirection,
 									int32 yDirection, const rgb_color& line);
 			void				_DrawResizeCorner();

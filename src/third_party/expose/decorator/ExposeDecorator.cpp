@@ -73,6 +73,31 @@ static const float kTitleLeft = 12;
 static const float kShadowOffset = 2;
 
 static const float kResizeCornerLength = 14;
+
+
+//!	Fills from \a left, \a top to \a right, \a bottom, if that's a rectangle.
+static void
+fill(DrawingEngine* engine, float left, float top, float right, float bottom,
+	rgb_color color)
+{
+	if (left <= right && top <= bottom)
+		engine->FillRect(BRect(left, top, right, bottom), color);
+}
+
+
+/*!	The block \a unit pixels square for the pixel \a column, \a row of a
+	100% drawing from \a x, \a y, which runs towards \a xDirection and
+	\a yDirection.
+*/
+static BRect
+corner_block(float x, float y, int32 xDirection, int32 yDirection,
+	int32 column, int32 row, float unit)
+{
+	const float left = xDirection > 0 ? x + column * unit
+		: x - column * unit - unit + 1;
+	const float top = yDirection > 0 ? y + row * unit : y - row * unit - unit + 1;
+	return BRect(left, top, left + unit - 1, top + unit - 1);
+}
 static const float kBorderResizeLength = 22;
 
 
@@ -243,16 +268,17 @@ ExposeDecorator::_DoLayout()
 {
 	const float scale = _Scale();
 
+	// the frame's lines and face, each a block of _Unit() pixels
 	switch ((int)fTopTab->look) {
 		case B_TITLED_WINDOW_LOOK:
 		case B_DOCUMENT_WINDOW_LOOK:
 		case B_MODAL_WINDOW_LOOK:
-			fBorderWidth = (int32)roundf(kBorder * scale);
+			fBorderWidth = (int32)_U(kBorder);
 			break;
 
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
-			fBorderWidth = (int32)roundf(kSmallBorder * scale);
+			fBorderWidth = (int32)_U(kSmallBorder);
 			break;
 
 		case B_BORDERED_WINDOW_LOOK:
@@ -267,7 +293,7 @@ ExposeDecorator::_DoLayout()
 	if (fBorderWidth > 0) {
 		// A full title bar sits straight on the content: a window with one has
 		// only the bar's last row for a top border.
-		const float top = _HasFullTitleBar() ? 1 : fBorderWidth;
+		const float top = _HasFullTitleBar() ? _U(1) : fBorderWidth;
 		fLeftBorder.Set(fFrame.left - fBorderWidth, fFrame.top,
 			fFrame.left - 1, fFrame.bottom);
 		fRightBorder.Set(fFrame.right + 1, fFrame.top,
@@ -286,10 +312,11 @@ ExposeDecorator::_DoLayout()
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
 	if (fBorderWidth > 1) {
-		// the content's corner, as far in as a scroll bar's width
+		// the content's corner, as far in as a scroll bar's width, and the
+		// frame round it: what _DrawResizeCorner() draws
 		const float knob = roundf(kResizeCornerLength * scale) + fBorderWidth;
-		fResizeRect.Set(fBottomBorder.right - knob,
-			fBottomBorder.bottom - knob, fBottomBorder.right,
+		fResizeRect.Set(fBottomBorder.right - knob + 1,
+			fBottomBorder.bottom - knob + 1, fBottomBorder.right,
 			fBottomBorder.bottom);
 	} else
 		fResizeRect.Set(0, 0, -1, -1);
@@ -354,30 +381,29 @@ ExposeDecorator::_DrawFrame(BRect rect)
 	fDrawingEngine->FillRect(fRightBorder, kFace);
 	fDrawingEngine->FillRect(fBottomBorder, kFace);
 
+	// the lines, each a pixel wide at 100%
+	const PixelGrid g(r, _Unit());
+	DrawingEngine* e = fDrawingEngine;
+
 	// the dark line that runs round a focused frame's bottom
-	if (focus && fBorderWidth >= 5) {
-		fDrawingEngine->StrokeLine(BPoint(fFrame.left, fFrame.bottom + 2),
-			BPoint(fFrame.right, fFrame.bottom + 2), kDarkLine);
+	if (focus && fBorderWidth >= _U(5)) {
+		fill(e, fFrame.left, g.BottomStart(3), fFrame.right, g.Bottom(3),
+			kDarkLine);
 	}
 
 	// A full title bar draws these beside itself. Its last row is the top border.
 	const float top = _HasFullTitleBar() ? fFrame.top : r.top;
-	fDrawingEngine->StrokeLine(BPoint(r.left + 1, top),
-		BPoint(r.left + 1, r.bottom - 1), line);
-	fDrawingEngine->StrokeLine(BPoint(r.right - 1, top),
-		BPoint(r.right - 1, r.bottom - 1), line);
-	fDrawingEngine->StrokeLine(BPoint(r.left + 1, r.bottom - 1),
-		BPoint(r.right - 1, r.bottom - 1), line);
-	if (!_HasFullTitleBar()) {
-		fDrawingEngine->StrokeLine(BPoint(r.left + 1, r.top + 1),
-			BPoint(r.right - 1, r.top + 1), line);
-	}
-
-	fDrawingEngine->StrokeLine(BPoint(r.left, top), r.LeftBottom(), kOutline);
-	fDrawingEngine->StrokeLine(BPoint(r.right, top), r.RightBottom(), kOutline);
-	fDrawingEngine->StrokeLine(r.LeftBottom(), r.RightBottom(), kOutline);
+	fill(e, g.Left(1), top, g.LeftEnd(1), g.Bottom(1), line);
+	fill(e, g.RightStart(1), top, g.Right(1), g.Bottom(1), line);
+	fill(e, g.Left(1), g.BottomStart(1), g.Right(1), g.Bottom(1), line);
 	if (!_HasFullTitleBar())
-		fDrawingEngine->StrokeLine(r.LeftTop(), r.RightTop(), kOutline);
+		fill(e, g.Left(1), g.Top(1), g.Right(1), g.TopEnd(1), line);
+
+	fill(e, g.Left(0), top, g.LeftEnd(0), g.Bottom(0), kOutline);
+	fill(e, g.RightStart(0), top, g.Right(0), g.Bottom(0), kOutline);
+	fill(e, g.Left(0), g.BottomStart(0), g.Right(0), g.Bottom(0), kOutline);
+	if (!_HasFullTitleBar())
+		fill(e, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), kOutline);
 
 	_DrawCorner(r.left, r.bottom, 1, -1, line);
 	_DrawCorner(r.right, r.bottom, -1, -1, line);
@@ -427,23 +453,21 @@ ExposeDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 			_TitleColorAt(focus, y - t.top, height));
 	}
 
-	// the ends of the bar, or of a BeOS-style tab or stack
+	// the ends of the bar, or of a BeOS-style tab or stack, their lines a
+	// pixel wide at 100%
+	const PixelGrid g(t, _Unit());
+	DrawingEngine* e = fDrawingEngine;
 	if (t.left == fTitleBarRect.left) {
-		fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1),
-			BPoint(t.left, t.bottom), kOutline);
-		fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.top + 2),
-			BPoint(t.left + 1, t.bottom), line);
+		fill(e, g.Left(0), g.Top(1), g.LeftEnd(0), t.bottom, kOutline);
+		fill(e, g.Left(1), g.Top(2), g.LeftEnd(1), t.bottom, line);
 		_DrawCorner(t.left, t.top, 1, 1, line);
 	} else {
 		// between two tabs of a stack
-		fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1),
-			BPoint(t.left, t.bottom), kDarkLine);
+		fill(e, g.Left(0), g.Top(1), g.LeftEnd(0), t.bottom, kDarkLine);
 	}
 	if (t.right == fTitleBarRect.right) {
-		fDrawingEngine->StrokeLine(BPoint(t.right, t.top + 1),
-			BPoint(t.right, t.bottom), kOutline);
-		fDrawingEngine->StrokeLine(BPoint(t.right - 1, t.top + 2),
-			BPoint(t.right - 1, t.bottom), line);
+		fill(e, g.RightStart(0), g.Top(1), g.Right(0), t.bottom, kOutline);
+		fill(e, g.RightStart(1), g.Top(2), g.Right(1), t.bottom, line);
 		_DrawCorner(t.right, t.top, -1, 1, line);
 	}
 
@@ -475,7 +499,7 @@ ExposeDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 		fDrawingEngine->SetHighColor(kTitleShadow);
 		fDrawingEngine->DrawString(tab->truncatedTitle,
 			tab->truncatedTitleLength,
-			position + BPoint(kShadowOffset, kShadowOffset));
+			position + BPoint(_S(kShadowOffset), _S(kShadowOffset)));
 	}
 
 	fDrawingEngine->SetHighColor(IsFocus(tab)
@@ -805,10 +829,9 @@ ExposeDecorator::_TopRightIsRound() const
 float
 ExposeDecorator::_TabWidth(const Decorator::Tab* tab) const
 {
-	const float scale = _Scale();
-	const float size = _IsSmall() ? kSmallButton : kLargeButton;
-	const float edge = _IsSmall() ? 4 : roundf(kButtonEdge * scale);
-	const float gap = _IsSmall() ? 4 : roundf(kTitleLeft * scale);
+	const float size = _ButtonSize();
+	const float edge = _S(_IsSmall() ? 4 : kButtonEdge);
+	const float gap = _S(_IsSmall() ? 4 : kTitleLeft);
 
 	float width = 2 * edge + 2 * gap;
 	if ((tab->flags & B_NOT_CLOSABLE) == 0)
@@ -837,6 +860,40 @@ ExposeDecorator::_Scale() const
 		return uiScale;
 
 	return std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+}
+
+
+//!	\a value, in pixels at 100%, at the scale.
+float
+ExposeDecorator::_S(float value) const
+{
+	return roundf(value * _Scale());
+}
+
+
+/*!	How many pixels across a pixel of the frame's lines and corners is: the
+	scale, rounded to a whole number so that they stay sharp.
+*/
+float
+ExposeDecorator::_Unit() const
+{
+	return std::max(1.0f, roundf(_Scale()));
+}
+
+
+//!	\a value, in pixels of the frame's lines at 100%, at the scale.
+float
+ExposeDecorator::_U(float value) const
+{
+	return value * _Unit();
+}
+
+
+//!	How large the buttons are drawn: their artwork's size, scaled.
+float
+ExposeDecorator::_ButtonSize() const
+{
+	return _S(_IsSmall() ? kSmallButton : kLargeButton);
 }
 
 
@@ -879,11 +936,11 @@ ExposeDecorator::_LayoutTabs()
 	}
 
 	const ServerFont& font = fDrawState.Font();
-	const float scale = _Scale();
 	float left = fFrame.left - fBorderWidth;
 	float width = fFrame.Width() + 1 + 2 * fBorderWidth;
 	const float height = _TitleHeight();
-	const float bottom = fBeOSTabs ? fBorderRect.top + 1 : fFrame.top - 1;
+	const float bottom = fBeOSTabs ? fBorderRect.top + _U(2) - 1
+		: fFrame.top - 1;
 	const float top = bottom - height + 1;
 	if (fBeOSTabs && count == 1) {
 		Decorator::Tab* tab = fTabList.ItemAt(0);
@@ -891,12 +948,12 @@ ExposeDecorator::_LayoutTabs()
 		left += std::min(tab->tabLocation, width - tabWidth);
 		width = tabWidth;
 	}
-	const float size = _IsSmall() ? kSmallButton : kLargeButton;
-	const float gap = _IsSmall() ? 2 : roundf(kButtonGap * scale);
-	const float edge = _IsSmall() ? 4 : roundf(kButtonEdge * scale);
-	const float textOffset = _IsSmall() ? 8 : roundf(kTitleLeft * scale);
+	const float size = _ButtonSize();
+	const float gap = _S(_IsSmall() ? 2 : kButtonGap);
+	const float edge = _S(_IsSmall() ? 4 : kButtonEdge);
+	const float textOffset = _S(_IsSmall() ? 8 : kTitleLeft);
 	// the room a tab needs apart from its title
-	const float minTitle = roundf(32 * scale);
+	const float minTitle = _S(32);
 
 	float minimum = 0;
 	for (int32 i = 0; i < count; i++) {
@@ -909,7 +966,8 @@ ExposeDecorator::_LayoutTabs()
 		const uint32 hidden[3] = { B_NOT_CLOSABLE, B_NOT_ZOOMABLE,
 			B_NOT_MINIMIZABLE };
 		// a BeOS-style tab doesn't reach the two rows it has over the frame
-		const float buttonTop = top + floorf((height - (fBeOSTabs ? 2 : 0) - size) / 2);
+		const float buttonTop = top
+			+ floorf((height - (fBeOSTabs ? _U(2) : 0) - size) / 2);
 		float right = tabRight - edge;
 		float buttons = 0;
 		float titleLeft = tabLeft + textOffset;
@@ -922,7 +980,8 @@ ExposeDecorator::_LayoutTabs()
 			if (fBeOSTabs && hidden[b] == B_NOT_CLOSABLE) {
 				rects[b]->Set(tabLeft + edge, buttonTop, tabLeft + edge + size - 1,
 					buttonTop + size - 1);
-				titleLeft = rects[b]->right + 1 + (_IsSmall() ? 4 : gap + 2);
+				titleLeft = rects[b]->right + 1
+					+ (_IsSmall() ? _S(4) : gap + _S(2));
 			} else {
 				rects[b]->Set(right - size + 1, buttonTop, right,
 					buttonTop + size - 1);
@@ -961,15 +1020,17 @@ ExposeDecorator::_LayoutTabs()
 rgb_color
 ExposeDecorator::_TitleColorAt(bool focus, float row, float height) const
 {
-	if (row <= 0)
+	// the lines a pixel wide at 100%
+	const float unit = _Unit();
+	if (row < unit)
 		return kOutline;
-	if (row == 1)
+	if (row < 2 * unit)
 		return focus ? kLine : kInactiveLine;
-	if (row >= height - 1)
+	if (row >= height - unit)
 		return kDarkLine;
 
-	const float body = height - 3;
-	const float at = row - 2;
+	const float body = height - 3 * unit;
+	const float at = row - 2 * unit;
 	if (!focus) {
 		const float flat = roundf(body * kInactiveFlat);
 		if (at < flat)
@@ -993,10 +1054,12 @@ void
 ExposeDecorator::_ExcludeCorner(BRegion* region, float x, float y,
 	int32 xDirection, int32 yDirection) const
 {
+	// each pixel a block of _Unit() pixels
+	const float unit = _Unit();
 	for (int32 row = 0; row < kCornerRows; row++) {
-		const float rowY = y + row * yDirection;
-		const float end = x + (kCorner[row] - 1) * xDirection;
-		region->Exclude(BRect(std::min(x, end), rowY, std::max(x, end), rowY));
+		region->Exclude(corner_block(x, y, xDirection, yDirection, 0, row, unit)
+			| corner_block(x, y, xDirection, yDirection, kCorner[row] - 1, row,
+				unit));
 	}
 }
 
@@ -1005,15 +1068,15 @@ void
 ExposeDecorator::_DrawCorner(float x, float y, int32 xDirection,
 	int32 yDirection, const rgb_color& line)
 {
+	// each pixel a block of _Unit() pixels
+	const float unit = _Unit();
 	for (int32 row = 0; row < kCornerSize; row++) {
 		for (int32 column = 0; column < kCornerSize; column++) {
 			const char mark = kCornerLines[row][column];
 			if (mark == ' ')
 				continue;
-			const float px = x + column * xDirection;
-			const float py = y + row * yDirection;
-			fDrawingEngine->FillRect(BRect(px, py, px, py),
-				mark == 'O' ? kOutline : line);
+			fDrawingEngine->FillRect(corner_block(x, y, xDirection, yDirection,
+				column, row, unit), mark == 'O' ? kOutline : line);
 		}
 	}
 }
@@ -1025,20 +1088,26 @@ ExposeDecorator::_DrawCorner(float x, float y, int32 xDirection,
 void
 ExposeDecorator::_DrawResizeCorner()
 {
-	const float length = fResizeRect.Width() - fBorderWidth;
+	const float length = fResizeRect.Width() + 1 - fBorderWidth;
 	const BRect corner(fFrame.right - length + 1, fFrame.bottom - length + 1,
 		fFrame.right, fFrame.bottom);
 	fDrawingEngine->FillRect(corner, kFace);
 
+	// the diagonals two pixels in from the corner, each pixel a block of
+	// _Unit() pixels
+	const float unit = _Unit();
 	const rgb_color light = IsFocus(fTopTab) ? kLine : kInactiveLine;
 	for (int32 i = 0; i < 3; i++) {
-		const float reach = 3 + i * 4;
-		const float right = fFrame.right - 2;
-		const float bottom = fFrame.bottom - 2;
-		fDrawingEngine->StrokeLine(BPoint(right - reach, bottom),
-			BPoint(right, bottom - reach), light);
-		fDrawingEngine->StrokeLine(BPoint(right - reach + 1, bottom),
-			BPoint(right, bottom - reach + 1), kDarkLine);
+		const int32 reach = 3 + i * 4;
+		for (int32 k = 0; k <= reach; k++) {
+			fDrawingEngine->FillRect(corner_block(fFrame.right, fFrame.bottom,
+				-1, -1, 2 + reach - k, 2 + k, unit), light);
+			if (k < reach) {
+				fDrawingEngine->FillRect(corner_block(fFrame.right,
+					fFrame.bottom, -1, -1, 1 + reach - k, 2 + k, unit),
+					kDarkLine);
+			}
+		}
 	}
 }
 
@@ -1060,17 +1129,19 @@ ExposeDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 	const uint32* pixels = _IsSmall() ? small : large;
 	const bool focus = IsFocus(tab);
 	const float height = tab->tabRect.Height() + 1;
+	// drawn at the scale: each pixel a mix of the artwork's four nearest
+	const int32 drawn = (int32)_ButtonSize();
 
-	for (int32 y = 0; y < size; y++) {
+	for (int32 y = 0; y < drawn; y++) {
 		const float rowY = rect.top + y;
 		const rgb_color under = _TitleColorAt(focus, rowY - tab->tabRect.top,
 			height);
 
 		int32 start = 0;
 		rgb_color runColor = under;
-		for (int32 x = 0; x <= size; x++) {
+		for (int32 x = 0; x <= drawn; x++) {
 			rgb_color color = under;
-			if (x < size) {
+			if (x < drawn && drawn == size) {
 				const uint32 pixel = pixels[y * size + x];
 				const uint32 alpha = pixel >> 24;
 				color.red = (uint8)((((pixel >> 16) & 0xff) * alpha
@@ -1079,10 +1150,11 @@ ExposeDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 					+ under.green * (255 - alpha)) / 255);
 				color.blue = (uint8)(((pixel & 0xff) * alpha
 					+ under.blue * (255 - alpha)) / 255);
-			}
+			} else if (x < drawn)
+				color = _ButtonPixel(pixels, size, drawn, x, y, under);
 			if (x == 0)
 				runColor = color;
-			if (x == size || color != runColor) {
+			if (x == drawn || color != runColor) {
 				fDrawingEngine->FillRect(BRect(rect.left + start, rowY,
 					rect.left + x - 1, rowY), runColor);
 				start = x;
@@ -1092,6 +1164,50 @@ ExposeDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 	}
 
 	fDrawingEngine->SetCopyToFrontEnabled(copyToFront);
+}
+
+
+/*!	The colour of pixel \a x, \a y of a button's artwork, \a size pixels
+	square, drawn \a drawn pixels square on \a under: the artwork's four
+	pixels nearest to it, mixed by how near they are, with their alpha.
+*/
+rgb_color
+ExposeDecorator::_ButtonPixel(const uint32* pixels, int32 size, int32 drawn,
+	int32 x, int32 y, rgb_color under) const
+{
+	const float ratio = (float)size / drawn;
+	const float sx = std::max(0.0f, std::min(size - 1.0f, (x + 0.5f) * ratio
+		- 0.5f));
+	const float sy = std::max(0.0f, std::min(size - 1.0f, (y + 0.5f) * ratio
+		- 0.5f));
+	const int32 x0 = (int32)sx;
+	const int32 y0 = (int32)sy;
+	const int32 x1 = std::min(x0 + 1, size - 1);
+	const int32 y1 = std::min(y0 + 1, size - 1);
+	const float fx = sx - x0;
+	const float fy = sy - y0;
+
+	// premultiplied, so that a clear pixel's colour doesn't count
+	float alpha = 0, red = 0, green = 0, blue = 0;
+	const int32 xs[2] = { x0, x1 };
+	const int32 ys[2] = { y0, y1 };
+	for (int32 j = 0; j < 2; j++) {
+		for (int32 i = 0; i < 2; i++) {
+			const float weight = (i == 0 ? 1 - fx : fx) * (j == 0 ? 1 - fy : fy);
+			const uint32 pixel = pixels[ys[j] * size + xs[i]];
+			const float a = (pixel >> 24) * weight;
+			alpha += a;
+			red += ((pixel >> 16) & 0xff) * a;
+			green += ((pixel >> 8) & 0xff) * a;
+			blue += (pixel & 0xff) * a;
+		}
+	}
+
+	rgb_color color = under;
+	color.red = (uint8)roundf((red + under.red * (255 - alpha)) / 255);
+	color.green = (uint8)roundf((green + under.green * (255 - alpha)) / 255);
+	color.blue = (uint8)roundf((blue + under.blue * (255 - alpha)) / 255);
+	return color;
 }
 
 

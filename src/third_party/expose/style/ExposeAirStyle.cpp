@@ -30,6 +30,7 @@
 
 #include "ExposeAirArt.h"
 #include "StyleKit.h"
+#include "UIScale.h"
 
 
 using namespace StyleKit;
@@ -111,6 +112,31 @@ struct WindowRows {
 static decor_style sStyle;
 
 
+//!	Renku's user interface scale, 1 where app_server has none.
+static float
+scale()
+{
+	const float uiScale = decorator_ui_scale();
+	return uiScale > 0 ? uiScale : 1;
+}
+
+
+//!	\a value, in pixels at 100%, at the scale.
+static float
+S(float value)
+{
+	return roundf(value * scale());
+}
+
+
+//!	How many pixels across a pixel of the title's halo is, a whole number.
+static float
+unit()
+{
+	return std::max(1.0f, roundf(scale()));
+}
+
+
 //!	The window's row to build into, or \a scratch if it has none.
 static TitleRow&
 row_of(decor_window* window, bool top, bool active, TitleRow& scratch)
@@ -148,7 +174,22 @@ focused(const decor_window* window)
 static float
 title_height(uint32 look)
 {
-	return look == B_FLOATING_WINDOW_LOOK ? kSmallTitleHeight : kTitleHeight;
+	return S(look == B_FLOATING_WINDOW_LOOK ? kSmallTitleHeight : kTitleHeight);
+}
+
+
+//!	How large a picture is drawn: its size at the scale.
+static float
+width_of(const AirPicture& picture)
+{
+	return S(picture.width);
+}
+
+
+static float
+height_of(const AirPicture& picture)
+{
+	return S(picture.height);
 }
 
 
@@ -206,11 +247,20 @@ build_row(TitleRow& row, bool active, int32 width, int32 height,
 	row.squareRight = squareRight;
 	row.pixels.assign((size_t)width * height, 0);
 
-	const int32 middleWidth = width - left->width - right->width;
+	// At the scale, each row and the corners' columns come from the art's
+	// row and column there; the middle is widened smoothly as at 100%.
+	const float factor = scale();
+	const int32 leftWidth = (int32)width_of(*left);
+	const int32 rightWidth = (int32)width_of(*right);
+	const int32 height100 = std::max((int32)1, (int32)roundf(height / factor));
+	const int32 middleWidth = width - leftWidth - rightWidth;
 	std::vector<uint32> plain(width, 0);
 	for (int32 y = -1; y < height; y++) {
 		// the plain row first, for the parts left open
-		int32 artY = y < 0 ? kPlainRow : source_row(y, height, middle->height);
+		const int32 y100 = std::min(height100 - 1,
+			(int32)((y + 0.5f) * height100 / height));
+		int32 artY = y < 0 ? kPlainRow
+			: source_row(y100, height100, middle->height);
 		if (!bottomLine && artY >= middle->height - kEdgeRows)
 			artY = kPlainRow;
 		uint32* out = y < 0 ? &plain[0] : &row.pixels[(size_t)y * width];
@@ -220,8 +270,10 @@ build_row(TitleRow& row, bool active, int32 width, int32 height,
 		const uint32* rightRow = right->pixels
 			+ std::min(artY, (int32)right->height - 1) * right->width;
 
-		for (int32 x = 0; x < left->width && x < width; x++)
-			out[x] = leftRow[x];
+		for (int32 x = 0; x < leftWidth && x < width; x++) {
+			out[x] = leftRow[std::min((int32)(x / factor),
+				(int32)left->width - 1)];
+		}
 		for (int32 x = 0; x < middleWidth; x++) {
 			// 24.8 fixed point position in the picture
 			uint32 position = middleWidth > 1
@@ -230,16 +282,18 @@ build_row(TitleRow& row, bool active, int32 width, int32 height,
 				: 0;
 			int32 column = position >> 8;
 			int32 next = std::min(column + 1, (int32)middle->width - 1);
-			out[left->width + x] = mix(middleRow[column], middleRow[next],
+			out[leftWidth + x] = mix(middleRow[column], middleRow[next],
 				position & 0xff);
 		}
-		for (int32 x = 0; x < right->width; x++) {
-			int32 at = width - right->width + x;
-			if (at >= 0)
-				out[at] = rightRow[x];
+		for (int32 x = 0; x < rightWidth; x++) {
+			int32 at = width - rightWidth + x;
+			if (at >= 0) {
+				out[at] = rightRow[std::min((int32)(x / factor),
+					(int32)right->width - 1)];
+			}
 		}
 
-		if (y >= 0 && y < kEdgeRows) {
+		if (y >= 0 && y100 < kEdgeRows) {
 			for (int32 x = std::max(openLeft, (int32)0);
 					x <= std::min(openRight, width - 1); x++) {
 				out[x] = plain[x];
@@ -328,20 +382,20 @@ tab_chrome(uint32 flags)
 	const bool closable = (flags & B_NOT_CLOSABLE) == 0;
 	const bool zoomable = (flags & B_NOT_ZOOMABLE) == 0;
 	if (sBeOSTabs) {
-		return (closable ? kBeOSButtonInset + kButtonCloseActive.width
-				+ kTitleGap : kTitleLeft)
-			+ (zoomable ? kTitleGap + kButtonMaximizeActive.width
-				+ kBeOSButtonInset : kTitleGap);
+		return (closable ? S(kBeOSButtonInset) + width_of(kButtonCloseActive)
+				+ S(kTitleGap) : S(kTitleLeft))
+			+ (zoomable ? S(kTitleGap) + width_of(kButtonMaximizeActive)
+				+ S(kBeOSButtonInset) : S(kTitleGap));
 	}
 
 	float buttons = 0;
 	if (closable)
-		buttons += kButtonCloseActive.width;
+		buttons += width_of(kButtonCloseActive);
 	if (zoomable)
-		buttons += kButtonMaximizeActive.width;
+		buttons += width_of(kButtonMaximizeActive);
 	if ((flags & B_NOT_MINIMIZABLE) == 0)
-		buttons += kButtonMinimizeActive.width;
-	return kTitleLeft + kTitleGap + buttons + kButtonsRight;
+		buttons += width_of(kButtonMinimizeActive);
+	return S(kTitleLeft) + S(kTitleGap) + buttons + S(kButtonsRight);
 }
 
 
@@ -379,7 +433,7 @@ air_layout(decor_window* window, decor_canvas* canvas)
 
 	// A title bar sits right on the window's contents, between the borders'
 	// outer edges. A BeOS-style tab sits on a frame that goes all round.
-	const float b = kBorder;
+	const float b = S(kBorder);
 	window->border_width = b;
 	window->left_border = D(BRect(frame.left - b, frame.top, frame.left - 1,
 		frame.bottom));
@@ -430,28 +484,30 @@ air_layout(decor_window* window, decor_canvas* canvas)
 		const bool closable = (tab->flags & B_NOT_CLOSABLE) == 0;
 		const bool zoomable = (tab->flags & B_NOT_ZOOMABLE) == 0;
 
-		float textLeft = tabFrame.left + kTitleLeft;
+		float textLeft = tabFrame.left + S(kTitleLeft);
 		float textRight;
 		if (sBeOSTabs) {
 			// close at the left end, zoom at the right end
 			if (closable) {
-				const float left = tabFrame.left + kBeOSButtonInset;
+				const float left = tabFrame.left + S(kBeOSButtonInset);
 				tab->buttons[DECOR_BUTTON_CLOSE] = D(BRect(left, tabFrame.top,
-					left + kButtonCloseActive.width - 1,
-					tabFrame.top + kButtonCloseActive.height - 1));
-				textLeft = left + kButtonCloseActive.width + kTitleGap;
+					left + width_of(kButtonCloseActive) - 1,
+					tabFrame.top + height_of(kButtonCloseActive) - 1));
+				textLeft = left + width_of(kButtonCloseActive) + S(kTitleGap);
 			}
-			textRight = tabFrame.right - kTitleGap;
+			textRight = tabFrame.right - S(kTitleGap);
 			if (zoomable) {
-				const float right = tabFrame.right - kBeOSButtonInset;
+				const float right = tabFrame.right - S(kBeOSButtonInset);
 				tab->buttons[DECOR_BUTTON_ZOOM] = D(BRect(
-					right - kButtonMaximizeActive.width + 1, tabFrame.top,
-					right, tabFrame.top + kButtonMaximizeActive.height - 1));
-				textRight = right - kButtonMaximizeActive.width - kTitleGap;
+					right - width_of(kButtonMaximizeActive) + 1, tabFrame.top,
+					right,
+					tabFrame.top + height_of(kButtonMaximizeActive) - 1));
+				textRight = right - width_of(kButtonMaximizeActive)
+					- S(kTitleGap);
 			}
 		} else {
 			// close, zoom and minimize, from the right
-			float right = tabFrame.right - kButtonsRight;
+			float right = tabFrame.right - S(kButtonsRight);
 			const struct {
 				int32				button;
 				uint32				hiddenBy;
@@ -467,18 +523,18 @@ air_layout(decor_window* window, decor_canvas* canvas)
 					continue;
 				const AirPicture* picture = buttons[k].picture;
 				tab->buttons[buttons[k].button] = D(BRect(
-					right - picture->width + 1, tabFrame.top, right,
-					tabFrame.top + picture->height - 1));
-				right -= picture->width;
+					right - width_of(*picture) + 1, tabFrame.top, right,
+					tabFrame.top + height_of(*picture) - 1));
+				right -= width_of(*picture);
 			}
-			textRight = right - kTitleGap;
+			textRight = right - S(kTitleGap);
 		}
 
 		tab->text_offset = textLeft - tabFrame.left;
 		tab->title_room = std::max(0.0f, textRight - textLeft + 1);
 		tab->truncate = DECOR_TRUNCATE_END;
 		const float chrome = tab_chrome(tab->flags);
-		tab->min_size = chrome + 3 * kTitleGap;
+		tab->min_size = chrome + 3 * S(kTitleGap);
 		tab->max_size = sBeOSTabs ? chrome + 2 + ceilf(canvas->string_width(
 			canvas, NULL, tab->title, -1)) : 1e6;
 	}
@@ -507,8 +563,8 @@ air_draw_frame(decor_window* window, decor_canvas* canvas,
 	const BRect right = R(window->right_border);
 	const BRect bottom = R(window->bottom_border);
 	const BRect bottomLeft(bottom.left, bottom.top,
-		bottom.left + art.bottomLeft->width - 1, bottom.bottom);
-	const BRect bottomRight(bottom.right - art.bottomRight->width + 1,
+		bottom.left + width_of(*art.bottomLeft) - 1, bottom.bottom);
+	const BRect bottomRight(bottom.right - width_of(*art.bottomRight) + 1,
 		bottom.top, bottom.right, bottom.bottom);
 	const BRect bottomMiddle(bottomLeft.right + 1, bottom.top,
 		bottomRight.left - 1, bottom.bottom);
@@ -529,13 +585,15 @@ air_draw_frame(decor_window* window, decor_canvas* canvas,
 		const BRect bar = R(window->title_bar);
 		TitleRow scratch;
 		scratch.width = 0;
+		const int32 edge = (int32)S(kEdgeRows);
+		const float corner = S(kFrameCornerRadius);
 		const TitleRow& row = build_row(row_of(window, true, active, scratch),
 			active,
 			top.IntegerWidth() + 1, top.IntegerHeight() + 1, true,
-			bar.IsValid() ? (int32)(bar.left - top.left) + kEdgeRows : -1,
-			bar.IsValid() ? (int32)(bar.right - top.left) - kEdgeRows : -2,
-			bar.IsValid() && bar.left <= top.left + kFrameCornerRadius,
-			bar.IsValid() && bar.right >= top.right - kFrameCornerRadius);
+			bar.IsValid() ? (int32)(bar.left - top.left) + edge : -1,
+			bar.IsValid() ? (int32)(bar.right - top.left) - edge : -2,
+			bar.IsValid() && bar.left <= top.left + corner,
+			bar.IsValid() && bar.right >= top.right - corner);
 		canvas->draw_bitmap(canvas, &row.pixels[0], row.width, row.height,
 			row.width * 4, D(BRect(0, 0, row.width - 1, row.height - 1)),
 			D(top));
@@ -591,16 +649,18 @@ air_draw_title(decor_window* window, decor_canvas* canvas, int32 index)
 
 	// Drawn on its own when the title changes: what was there goes first,
 	// short of the buttons.
-	draw_title_row(window, canvas, BRect(frame.left + tab->text_offset - 2,
-		frame.top, frame.left + tab->text_offset + tab->title_room + 2,
+	// the halo and the shadow a pixel out at 100%
+	const float u = unit();
+	draw_title_row(window, canvas, BRect(frame.left + tab->text_offset - 2 * u,
+		frame.top, frame.left + tab->text_offset + tab->title_room + 2 * u,
 		frame.bottom));
 
 	// A dark halo, as the decoration's HaloActive, and its text shadow;
 	// mixed in, so that the title ends up opaque on glass.
 	set_mixing(canvas);
 	const int32 length = tab->shown_title_length;
-	for (int32 dy = -1; dy <= 1; dy++) {
-		for (int32 dx = -1; dx <= 1; dx++) {
+	for (int32 dy = -(int32)u; dy <= (int32)u; dy++) {
+		for (int32 dx = -(int32)u; dx <= (int32)u; dx++) {
 			if (dx != 0 || dy != 0) {
 				canvas->draw_string(canvas, tab->shown_title, length,
 					P(baseline + BPoint(dx, dy)), kHalo);
@@ -608,7 +668,7 @@ air_draw_title(decor_window* window, decor_canvas* canvas, int32 index)
 		}
 	}
 	canvas->draw_string(canvas, tab->shown_title, length,
-		P(baseline + BPoint(1, 1)), kShadow);
+		P(baseline + BPoint(u, u)), kShadow);
 	canvas->draw_string(canvas, tab->shown_title, length, P(baseline),
 		tab->focused ? kActiveText : kInactiveText);
 	canvas->set_drawing_mode(canvas, B_OP_COPY);
@@ -689,16 +749,18 @@ air_rounded_shape(decor_window* window, decor_shape_rect* shape,
 	// a BeOS-style tab, the frame's top corners are a little round, too.
 	if (count < 2 || top_look(window) == B_BORDERED_WINDOW_LOOK)
 		return;
-	shape[1].left_top = kCornerRadius;
-	shape[count - 1].right_top = kCornerRadius;
+	const int32 radius = (int32)S(kCornerRadius);
+	const int32 frameRadius = (int32)S(kFrameCornerRadius);
+	shape[1].left_top = radius;
+	shape[count - 1].right_top = radius;
 	if (sBeOSTabs) {
 		// not where the tab goes on from the frame's side, though
 		const BRect frame = R(shape[0].rect);
 		const BRect bar = R(window->title_bar);
-		if (!bar.IsValid() || bar.left > frame.left + kFrameCornerRadius)
-			shape[0].left_top = kFrameCornerRadius;
-		if (!bar.IsValid() || bar.right < frame.right - kFrameCornerRadius)
-			shape[0].right_top = kFrameCornerRadius;
+		if (!bar.IsValid() || bar.left > frame.left + frameRadius)
+			shape[0].left_top = frameRadius;
+		if (!bar.IsValid() || bar.right < frame.right - frameRadius)
+			shape[0].right_top = frameRadius;
 	}
 }
 

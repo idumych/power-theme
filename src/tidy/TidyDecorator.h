@@ -87,6 +87,9 @@ private:
 									const DesktopSettings& settings);
 			bool				_HasThinTop() const;
 			float				_Scale() const;
+			float				_Unit() const;
+			float				_ThinTop() const;
+			float				_MenuBarLine() const;
 			float				_TabHeight() const;
 			bool				_TabFocus(Decorator::Tab* tab) const;
 			rgb_color			_Outline(bool focus) const;

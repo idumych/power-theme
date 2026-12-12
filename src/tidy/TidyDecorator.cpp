@@ -58,6 +58,31 @@ mix(rgb_color a, rgb_color b, float amount)
 
 
 static const rgb_color kBlack = { 0, 0, 0, 255 };
+
+
+//!	Fills from \a left, \a top to \a right, \a bottom, if that's a rectangle.
+static void
+fill(DrawingEngine* engine, float left, float top, float right, float bottom,
+	const rgb_color& color)
+{
+	if (left <= right && top <= bottom)
+		engine->FillRect(BRect(left, top, right, bottom), color);
+}
+
+
+/*!	The block \a unit pixels square for the pixel \a column, \a row of a
+	100% drawing from \a x, \a y, which runs towards \a xDirection and
+	\a yDirection.
+*/
+static BRect
+corner_block(float x, float y, int32 xDirection, int32 yDirection,
+	int32 column, int32 row, float unit)
+{
+	const float left = xDirection > 0 ? x + column * unit
+		: x - column * unit - unit + 1;
+	const float top = yDirection > 0 ? y + row * unit : y - row * unit - unit + 1;
+	return BRect(left, top, left + unit - 1, top + unit - 1);
+}
 static const rgb_color kWhite = { 255, 255, 255, 255 };
 
 
@@ -144,7 +169,7 @@ TidyDecorator::_DoLayout()
 			fFrame.left - 1, fFrame.bottom);
 		fRightBorder.Set(fFrame.right + 1, fFrame.top,
 			fFrame.right + fBorderWidth, fFrame.bottom);
-		const float top = _HasThinTop() ? kThinTop : fBorderWidth;
+		const float top = _HasThinTop() ? _ThinTop() : fBorderWidth;
 		fTopBorder.Set(fFrame.left - fBorderWidth, fFrame.top - top,
 			fFrame.right + fBorderWidth, fFrame.top - 1);
 		fBottomBorder.Set(fFrame.left - fBorderWidth, fFrame.bottom + 1,
@@ -284,23 +309,21 @@ TidyDecorator::_DrawFrame(BRect rect)
 	}
 
 	const rgb_color face = focus ? fFocusFrameColor : fNonFocusFrameColor;
+	// the lines a pixel wide at 100%
+	const float u = _Unit();
+	DrawingEngine* e = fDrawingEngine;
 
 	// the sides and the bottom, and the top with a highlight along it
 	if (fTopBorder.Height() > 0) {
-		fDrawingEngine->FillRect(BRect(r.left + 1, r.top + 1, r.right - 1,
-			fFrame.top - 1), face);
+		fill(e, r.left + u, r.top + u, r.right - u, fFrame.top - 1, face);
 		if (_HasThinTop()) {
-			fDrawingEngine->StrokeLine(BPoint(r.left + 1, r.top + 1),
-				BPoint(r.right - 1, r.top + 1),
+			fill(e, r.left + u, r.top + u, r.right - u, r.top + 2 * u - 1,
 				mix(face, kWhite, is_dark(face) ? 0.3f : 0.4f));
 		}
 	}
-	fDrawingEngine->FillRect(BRect(r.left + 1, fFrame.top, fFrame.left - 1,
-		fFrame.bottom), face);
-	fDrawingEngine->FillRect(BRect(fFrame.right + 1, fFrame.top, r.right - 1,
-		fFrame.bottom), face);
-	fDrawingEngine->FillRect(BRect(r.left + 1, fFrame.bottom + 1, r.right - 1,
-		r.bottom - 1), face);
+	fill(e, r.left + u, fFrame.top, fFrame.left - 1, fFrame.bottom, face);
+	fill(e, fFrame.right + 1, fFrame.top, r.right - u, fFrame.bottom, face);
+	fill(e, r.left + u, fFrame.bottom + 1, r.right - u, r.bottom - u, face);
 
 	// Document windows nearly always have a menu bar, and the sides carry on its
 	// shading and its bottom line, so that it runs from edge to edge as in the
@@ -308,6 +331,7 @@ TidyDecorator::_DrawFrame(BRect rect)
 	if (fTopTab->look == B_DOCUMENT_WINDOW_LOOK) {
 		const float line = std::min(fFrame.bottom,
 			fFrame.top + fMenuBarHeight);
+		const float lineTop = line - _MenuBarLine() + 1;
 		const bool dark = is_dark(face);
 		const rgb_color top = dark ? mix(face, kWhite, 0.2f) : face;
 		const rgb_color end = dark ? mix(face, kWhite, 0.06f)
@@ -316,26 +340,24 @@ TidyDecorator::_DrawFrame(BRect rect)
 		gradient.AddColor(top, 0);
 		gradient.AddColor(end, 255);
 		gradient.SetStart(BPoint(r.left, fFrame.top));
-		gradient.SetEnd(BPoint(r.left, line - 1));
-		fDrawingEngine->FillRect(BRect(r.left + 1, fFrame.top, fFrame.left - 1,
-			line - 1), gradient);
+		gradient.SetEnd(BPoint(r.left, lineTop - 1));
+		fDrawingEngine->FillRect(BRect(r.left + u, fFrame.top, fFrame.left - 1,
+			lineTop - 1), gradient);
 		fDrawingEngine->FillRect(BRect(fFrame.right + 1, fFrame.top,
-			r.right - 1, line - 1), gradient);
+			r.right - u, lineTop - 1), gradient);
 
 		const rgb_color edge = mix(face, kBlack, dark ? 0.4f : 0.2f);
-		fDrawingEngine->StrokeLine(BPoint(r.left + 1, line),
-			BPoint(fFrame.left - 1, line), edge);
-		fDrawingEngine->StrokeLine(BPoint(fFrame.right + 1, line),
-			BPoint(r.right - 1, line), edge);
+		fill(e, r.left + u, lineTop, fFrame.left - 1, line, edge);
+		fill(e, fFrame.right + 1, lineTop, r.right - u, line, edge);
 	}
 
 	// the outline; the cut corners clip its ends
-	fDrawingEngine->StrokeLine(r.LeftTop(), r.RightTop(), outline);
-	fDrawingEngine->StrokeLine(r.LeftBottom(), r.RightBottom(), outline);
-	fDrawingEngine->StrokeLine(r.LeftTop(), r.LeftBottom(), outline);
-	fDrawingEngine->StrokeLine(r.RightTop(), r.RightBottom(), outline);
+	fill(e, r.left, r.top, r.right, r.top + u - 1, outline);
+	fill(e, r.left, r.bottom - u + 1, r.right, r.bottom, outline);
+	fill(e, r.left, r.top, r.left + u - 1, r.bottom, outline);
+	fill(e, r.right - u + 1, r.top, r.right, r.bottom, outline);
 
-	if (fBorderWidth >= 3) {
+	if (fBorderWidth >= 3 * u) {
 		_StrokeCorner(r.left, r.bottom, 1, -1, outline);
 		_StrokeCorner(r.right, r.bottom, -1, -1, outline);
 		if (_TopLeftIsRound())
@@ -412,38 +434,34 @@ void
 TidyDecorator::_DrawButtonBox(BRect box, const rgb_color& base, bool pressed)
 {
 	const rgb_color line = mix(base, kBlack, 0.3f);
+	// its lines and corners a pixel at 100%
+	const float u = _Unit();
+	DrawingEngine* e = fDrawingEngine;
 
 	BGradientLinear gradient;
 	gradient.AddColor(mix(base, kWhite, pressed ? 0.1f : 0.35f), 0);
 	gradient.AddColor(mix(base, kBlack, pressed ? 0.12f : 0.04f), 255);
 	gradient.SetStart(box.LeftTop());
 	gradient.SetEnd(box.LeftBottom());
-	fDrawingEngine->FillRect(box.InsetByCopy(1, 1), gradient);
+	fDrawingEngine->FillRect(box.InsetByCopy(u, u), gradient);
 
-	fDrawingEngine->StrokeLine(BPoint(box.left + 1, box.top + 1),
-		BPoint(box.right - 1, box.top + 1),
+	fill(e, box.left + u, box.top + u, box.right - u, box.top + 2 * u - 1,
 		mix(base, kWhite, pressed ? 0.25f : 0.7f));
 
-	fDrawingEngine->StrokeLine(BPoint(box.left + 1, box.top),
-		BPoint(box.right - 1, box.top), line);
-	fDrawingEngine->StrokeLine(BPoint(box.left + 1, box.bottom),
-		BPoint(box.right - 1, box.bottom), line);
-	fDrawingEngine->StrokeLine(BPoint(box.left, box.top + 1),
-		BPoint(box.left, box.bottom - 1), line);
-	fDrawingEngine->StrokeLine(BPoint(box.right, box.top + 1),
-		BPoint(box.right, box.bottom - 1), line);
+	fill(e, box.left + u, box.top, box.right - u, box.top + u - 1, line);
+	fill(e, box.left + u, box.bottom - u + 1, box.right - u, box.bottom, line);
+	fill(e, box.left, box.top + u, box.left + u - 1, box.bottom - u, line);
+	fill(e, box.right - u + 1, box.top + u, box.right, box.bottom - u, line);
 
 	const rgb_color corner = mix(base, kBlack, 0.12f);
-	fDrawingEngine->FillRect(BRect(box.left, box.top, box.left, box.top), corner);
-	fDrawingEngine->FillRect(BRect(box.right, box.top, box.right, box.top),
-		corner);
-	fDrawingEngine->FillRect(BRect(box.left, box.bottom, box.left, box.bottom),
-		corner);
-	fDrawingEngine->FillRect(BRect(box.right, box.bottom, box.right, box.bottom),
+	fill(e, box.left, box.top, box.left + u - 1, box.top + u - 1, corner);
+	fill(e, box.right - u + 1, box.top, box.right, box.top + u - 1, corner);
+	fill(e, box.left, box.bottom - u + 1, box.left + u - 1, box.bottom, corner);
+	fill(e, box.right - u + 1, box.bottom - u + 1, box.right, box.bottom,
 		corner);
 
-	fDrawingEngine->StrokeLine(BPoint(box.left + 1, box.bottom + 1),
-		BPoint(box.right - 1, box.bottom + 1), mix(base, kWhite, 0.35f));
+	fill(e, box.left + u, box.bottom + 1, box.right - u, box.bottom + u,
+		mix(base, kWhite, 0.35f));
 }
 
 
@@ -523,8 +541,52 @@ TidyDecorator::_UpdateMenuBarHeight(const DesktopSettings& settings)
 	font.SetSize(info.font_size);
 	font_height height;
 	font.GetHeight(height);
-	fMenuBarHeight = ceilf(height.ascent + height.descent
-		+ plain.Size() / 3.0f);
+	const float margins = plain.Size() / 3.0f;
+	fMenuBarHeight = ceilf(height.ascent + height.descent + margins);
+
+	const float scale = decorator_ui_scale();
+	if (scale > 0 && scale != 1.0f) {
+		// as TidyControlLook keeps the bar: at least as high as at 100%,
+		// scaled, as BMenu keeps a bar with its own margins
+		fMenuBarHeight = std::max(fMenuBarHeight,
+			ceilf(height.ascent + height.descent + height.leading) + margins);
+		font.SetSize(info.font_size / scale);
+		font_height height100;
+		font.GetHeight(height100);
+		const float margins100 = margins / scale;
+		const float bar100 = std::max(ceilf(height100.ascent
+			+ height100.descent + margins100), ceilf(height100.ascent
+			+ height100.descent + height100.leading) + margins100);
+		fMenuBarHeight = std::max(fMenuBarHeight,
+			roundf((bar100 + 1) * scale) - 1);
+	}
+}
+
+
+/*!	How thick a menu bar's bottom line is: a pixel at 100%, scaled as libbe's
+	frame lines are, as the pixel one in from the edge.
+*/
+float
+TidyDecorator::_MenuBarLine() const
+{
+	const float scale = std::max(1.0f, _Scale());
+	return std::max(1.0f, floorf(2 * scale + 0.001f) - floorf(scale + 0.001f));
+}
+
+
+//!	How many pixels across one of a line's pixels at 100% is, a whole number.
+float
+TidyDecorator::_Unit() const
+{
+	return std::max(1.0f, roundf(_Scale()));
+}
+
+
+//!	A titled window's top, kThinTop at 100%, scaled.
+float
+TidyDecorator::_ThinTop() const
+{
+	return std::max(roundf(kThinTop * _Scale()), 2 * _Unit() + 1);
 }
 
 
@@ -576,10 +638,12 @@ void
 TidyDecorator::_ExcludeCorner(BRegion* region, float x, float y,
 	int32 xDirection, int32 yDirection) const
 {
+	// each pixel a block of _Unit() pixels
+	const float unit = _Unit();
 	for (int32 row = 0; row < kCornerRows; row++) {
-		const float rowY = y + row * yDirection;
-		const float end = x + (kCorner[row] - 1) * xDirection;
-		region->Exclude(BRect(std::min(x, end), rowY, std::max(x, end), rowY));
+		region->Exclude(corner_block(x, y, xDirection, yDirection, 0, row, unit)
+			| corner_block(x, y, xDirection, yDirection, kCorner[row] - 1, row,
+				unit));
 	}
 }
 
@@ -588,10 +652,10 @@ void
 TidyDecorator::_StrokeCorner(float x, float y, int32 xDirection,
 	int32 yDirection, const rgb_color& color)
 {
+	const float unit = _Unit();
 	for (int32 row = 0; row < kCornerRows; row++) {
-		const float rowX = x + kCorner[row] * xDirection;
-		const float rowY = y + row * yDirection;
-		fDrawingEngine->FillRect(BRect(rowX, rowY, rowX, rowY), color);
+		fDrawingEngine->FillRect(corner_block(x, y, xDirection, yDirection,
+			kCorner[row], row, unit), color);
 	}
 }
 
@@ -633,7 +697,8 @@ TidyDecorator::_FillTabShading(Decorator::Tab* tab, BRect rect)
 		gradient.SetEnd(BPoint(tabRect.left, tabRect.bottom - 1));
 	}
 
-	rect = rect & BRect(tabRect.left + 1, tabRect.top + 1, tabRect.right - 1,
+	const float u = _Unit();
+	rect = rect & BRect(tabRect.left + u, tabRect.top + u, tabRect.right - u,
 		tabRect.bottom);
 	if (rect.IsValid())
 		fDrawingEngine->FillRect(rect, gradient);
@@ -650,28 +715,31 @@ TidyDecorator::_DrawTabBody(Decorator::Tab* tab)
 
 	_FillTabShading(tab, t);
 
+	// the lines a pixel wide at 100%
+	const float u = _Unit();
+	DrawingEngine* e = fDrawingEngine;
 	if (tab->look == kLeftTitledWindowLook) {
-		fDrawingEngine->StrokeLine(t.LeftTop(), t.RightTop(), outline);
-		fDrawingEngine->StrokeLine(t.LeftTop(), t.LeftBottom(), outline);
-		fDrawingEngine->StrokeLine(t.LeftBottom(), t.RightBottom(), outline);
+		fill(e, t.left, t.top, t.right, t.top + u - 1, outline);
+		fill(e, t.left, t.top, t.left + u - 1, t.bottom, outline);
+		fill(e, t.left, t.bottom - u + 1, t.right, t.bottom, outline);
 		return;
 	}
 
 	// highlights just inside its edges, brightest along the top
-	fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.top + 1),
-		BPoint(t.left + 1, t.bottom), mix(base, kWhite, 0.45f));
-	fDrawingEngine->StrokeLine(BPoint(t.right - 1, t.top + 1),
-		BPoint(t.right - 1, t.bottom), mix(base, kWhite, 0.45f));
-	fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.top + 1),
-		BPoint(t.right - 1, t.top + 1), mix(base, kWhite, 0.7f));
+	fill(e, t.left + u, t.top + u, t.left + 2 * u - 1, t.bottom,
+		mix(base, kWhite, 0.45f));
+	fill(e, t.right - 2 * u + 1, t.top + u, t.right - u, t.bottom,
+		mix(base, kWhite, 0.45f));
+	fill(e, t.left + u, t.top + u, t.right - u, t.top + 2 * u - 1,
+		mix(base, kWhite, 0.7f));
 	if (_HasThinTop()) {
-		fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.bottom),
-			BPoint(t.right - 1, t.bottom), mix(base, kWhite, 0.35f));
+		fill(e, t.left + u, t.bottom - u + 1, t.right - u, t.bottom,
+			mix(base, kWhite, 0.35f));
 	}
 
-	fDrawingEngine->StrokeLine(t.LeftTop(), t.RightTop(), outline);
-	fDrawingEngine->StrokeLine(t.LeftTop(), t.LeftBottom(), outline);
-	fDrawingEngine->StrokeLine(t.RightTop(), t.RightBottom(), outline);
+	fill(e, t.left, t.top, t.right, t.top + u - 1, outline);
+	fill(e, t.left, t.top, t.left + u - 1, t.bottom, outline);
+	fill(e, t.right - u + 1, t.top, t.right, t.bottom, outline);
 	_StrokeCorner(t.left, t.top, 1, 1, outline);
 	_StrokeCorner(t.right, t.top, -1, 1, outline);
 }
@@ -703,15 +771,22 @@ TidyDecorator::_DrawResizeGrip(BRect invalid)
 
 	fDrawingEngine->FillRect(corner, face);
 
+	// each pixel a block of _Unit() pixels, counted in from the corner
+	const float u = _Unit();
 	static const int32 kDots[][2] = { { 0, 2 }, { 1, 1 }, { 0, 1 }, { 2, 0 },
 		{ 1, 0 }, { 0, 0 } };
 	for (size_t i = 0; i < sizeof(kDots) / sizeof(kDots[0]); i++) {
-		const float x = fFrame.right - 3 - kDots[i][0] * 5;
-		const float y = fFrame.bottom - 3 - kDots[i][1] * 5;
-		fDrawingEngine->FillRect(BRect(x, y, x + 2, y + 2), edge);
-		fDrawingEngine->FillRect(BRect(x + 1, y, x + 1, y + 2), side);
-		fDrawingEngine->FillRect(BRect(x, y + 1, x + 2, y + 1), side);
-		fDrawingEngine->FillRect(BRect(x + 1, y + 1, x + 1, y + 1), middle);
+		// the dot's far corner, 1 in from the content's
+		const int32 x = 1 + kDots[i][0] * 5;
+		const int32 y = 1 + kDots[i][1] * 5;
+		for (int32 row = 0; row < 3; row++) {
+			for (int32 column = 0; column < 3; column++) {
+				const int32 sides = (row == 1) + (column == 1);
+				fDrawingEngine->FillRect(corner_block(fFrame.right,
+					fFrame.bottom, -1, -1, x + column, y + row, u),
+					sides == 2 ? middle : sides == 1 ? side : edge);
+			}
+		}
 	}
 }
 

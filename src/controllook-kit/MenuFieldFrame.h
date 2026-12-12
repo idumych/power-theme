@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: MIT
  *
  * A menu field's frame at the user interface scale. BMenuField draws the
- * frame around its menu bar, which it places a fixed 2 pixels (kVMargin)
- * inside it, so the bar covers whatever a thicker frame draws further in.
+ * frame around its menu bar, which it places a margin inside it (2 pixels,
+ * kVMargin, which Renku scales down to whole pixels), so the bar covers
+ * whatever a thicker frame draws further in.
  * The bar's background can draw the frame again, to show its inner part.
  */
 #ifndef MENU_FIELD_FRAME_H
@@ -37,8 +38,9 @@ menu_field_frame_in_bar(BView* bar, const BRect& rect, uint32 flags,
 	if (field == NULL)
 		return false;
 
-	// BMenuField's kVMargin
-	const float margin = 2;
+	// BMenuField's margin round the bar: kVMargin, or scaled where the
+	// system scales it; the bar sits that far down in the field
+	const float margin = bar->Frame().top;
 	frame = rect.InsetByCopy(-margin, -margin);
 	background = field->LowColor();
 	frameFlags = flags & BControlLook::B_DISABLED;

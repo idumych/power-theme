@@ -89,30 +89,47 @@ contrast(const rgb_color& color, float amount)
 
 
 /*!	A rounded rectangle set row by row, so that its corners are crisp steps with
-	no colour fringes.
+	no colour fringes. The steps are those of \a radius at 100%, each pixel of
+	them a block \a unit pixels square.
 */
 static void
-fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color)
+fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
 	view->SetHighColor(color);
-	const int32 rows = (int32)std::min(radius, floorf((rect.Height() + 1) / 2));
+	const int32 rows = (int32)std::min(radius,
+		floorf((rect.Height() + 1) / (2 * unit)));
 	for (int32 row = 0; row < rows; row++) {
 		const float distance = radius - row - 0.5f;
-		const float inset = floorf(radius
+		const float inset = unit * floorf(radius
 			- sqrtf(std::max(radius * radius - distance * distance, 0.0f))
 			+ 0.5f);
-		view->FillRect(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		view->FillRect(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float top = rect.top + row * unit;
+		const float bottom = rect.bottom - row * unit;
+		view->FillRect(BRect(rect.left + inset, top, rect.right - inset,
+			top + unit - 1));
+		view->FillRect(BRect(rect.left + inset, bottom - unit + 1,
+			rect.right - inset, bottom));
 	}
-	if (rect.top + rows <= rect.bottom - rows) {
-		view->FillRect(BRect(rect.left, rect.top + rows, rect.right,
-			rect.bottom - rows));
+	if (rect.top + rows * unit <= rect.bottom - rows * unit) {
+		view->FillRect(BRect(rect.left, rect.top + rows * unit, rect.right,
+			rect.bottom - rows * unit));
 	}
+}
+
+
+/*!	How many pixels wide the line of a frame that is \a index pixels in from
+	the edge at 100% is, as libbe draws its frames: where its pixel ends
+	scaled, rounded down. A scroll bar keeps its parts in by the first.
+*/
+static float
+line_width(int32 index)
+{
+	const float scale = std::max(1.0f, client_ui_scale());
+	return floorf((index + 1) * scale + 0.001f) - floorf(index * scale + 0.001f);
 }
 
 
@@ -184,7 +201,8 @@ _StrokeFarEdge(BView* view, const BRect& rect, orientation orientation)
 	if (orientation != B_VERTICAL)
 		return;
 	view->SetHighColor(contrast(_ScrollBarColor(orientation), 0.22f));
-	view->FillRect(BRect(rect.right, rect.top, rect.right, rect.bottom));
+	view->FillRect(BRect(rect.right - line_width(0) + 1, rect.top, rect.right,
+		rect.bottom));
 }
 
 
@@ -348,6 +366,50 @@ TidyControlLook::~TidyControlLook()
 //	#pragma mark - menu bars and column headers
 
 
+/*!	BMenuBar's own item margins for the plain font, with the text moved up
+	by kMenuTextShift at 100%, scaled. BMenu keeps a bar with its own margins
+	at least as high as at 100%, scaled, but not one whose margins were set,
+	so the bottom one makes up the difference. False at 100% where the margins
+	have no room to move the text.
+*/
+static bool
+shifted_menu_margins(BMenuBar* menuBar, float& lr, float& top, float& bottom)
+{
+	const float scale = client_ui_scale();
+	const float size = be_plain_font->Size();
+	const float tb = size / 6;
+	// at 100% only where the margins have room for it all, as before; scaled,
+	// as far as they have room
+	float shift = roundf(kMenuTextShift * scale);
+	if (scale == 1.0f && tb < shift)
+		return false;
+	shift = std::min(shift, tb);
+
+	lr = size * 2 / 3;
+	top = tb - shift;
+	bottom = tb + shift;
+	if (scale == 1.0f)
+		return true;
+
+	// as BMenu::_ComputeRowLayout() has it, with the margins and at 100%
+	BFont font;
+	menuBar->GetFont(&font);
+	font_height fh;
+	font.GetHeight(&fh);
+	const float height = std::max(ceilf(fh.ascent + fh.descent + top + bottom),
+		ceilf(fh.ascent + fh.descent + fh.leading) + top + bottom);
+	font.SetSize(font.Size() / scale);
+	font_height fh100;
+	font.GetHeight(&fh100);
+	const float pad100 = 2 * tb / scale;
+	const float height100 = std::max(ceilf(fh100.ascent + fh100.descent
+		+ pad100), ceilf(fh100.ascent + fh100.descent + fh100.leading)
+		+ pad100);
+	bottom += std::max(0.0f, roundf((height100 + 1) * scale) - 1 - height);
+	return true;
+}
+
+
 void
 TidyControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
@@ -391,9 +453,16 @@ TidyControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 		MenuMargins menu(menuBar);
 		float left, top, right, bottom;
 		menu.GetItemMargins(&left, &top, &right, &bottom);
-		if (top >= bottom && top >= kMenuTextShift)
-			menu.SetItemMargins(left, top - kMenuTextShift, right,
-				bottom + kMenuTextShift);
+		// the bar's own margins, or ones moved before: margins set once no
+		// longer follow the font, so they are worked out again each time
+		float newLeft, newTop, newBottom;
+		if (left == right && top <= bottom
+			&& shifted_menu_margins(menuBar, newLeft, newTop, newBottom)
+			&& (newLeft != left || newTop != top || newBottom != bottom)) {
+			menu.SetItemMargins(newLeft, newTop, newLeft, newBottom);
+			if (newTop + newBottom != top + bottom)
+				menuBar->InvalidateLayout();
+		}
 	}
 
 	view->PopState();
@@ -413,9 +482,13 @@ TidyControlLook::DrawBorder(BView* view, BRect& rect, const BRect& updateRect,
 		return;
 	}
 
-	// a menu bar's edge, in the colour TidyDecorator carries on beside it
+	// a menu bar's edge, in the colour TidyDecorator carries on beside it; a
+	// pixel at 100%, scaled as libbe's frame lines are, as the pixel one in
+	// from the edge
 	const rgb_color line = mix(base, kBlack, is_dark(base) ? 0.4f : 0.2f);
-	_DrawFrame(view, rect, line, line, line, line, borders);
+	const int32 width = (int32)line_width(1);
+	for (int32 i = 0; i < width; i++)
+		_DrawFrame(view, rect, line, line, line, line, borders);
 }
 
 
@@ -464,11 +537,14 @@ TidyControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// its lines and hatching a pixel wide at 100%
+	const float u = client_ui_unit();
 	const rgb_color line = contrast(base, 0.32f);
 	view->SetHighColor(line);
-	view->StrokeRect(rect);
+	for (int32 i = 0; i < (int32)u; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 
-	BRect inner = rect.InsetByCopy(1, 1);
+	BRect inner = rect.InsetByCopy(u, u);
 	const float split = std::max(inner.left - 1,
 		std::min(floorf(progressPosition), inner.right));
 
@@ -480,10 +556,12 @@ TidyControlLook::DrawStatusBar(BView* view, BRect& rect,
 		view->SetHighColor(light);
 		view->FillRect(empty);
 		view->SetHighColor(stripe);
-		for (float y = empty.top; y <= empty.bottom; y++) {
-			for (float x = empty.left; x <= empty.right; x++) {
-				if (((int32)(x + y)) % 6 < 2)
-					view->FillRect(BRect(x, y, x, y));
+		for (float y = empty.top; y <= empty.bottom; y += u) {
+			for (float x = empty.left; x <= empty.right; x += u) {
+				if (((int32)(floorf(x / u) + floorf(y / u))) % 6 < 2) {
+					view->FillRect(BRect(x, y, std::min(x + u - 1, empty.right),
+						std::min(y + u - 1, empty.bottom)));
+				}
 			}
 		}
 	}
@@ -497,7 +575,8 @@ TidyControlLook::DrawStatusBar(BView* view, BRect& rect,
 		gradient.SetEnd(full.LeftBottom());
 		view->FillRect(full, gradient);
 		view->SetHighColor(mix(barColor, kBlack, 0.4f));
-		view->FillRect(BRect(split, inner.top, split, inner.bottom));
+		view->FillRect(BRect(std::max(inner.left, split - u + 1), inner.top,
+			split, inner.bottom));
 	}
 
 	view->PopState();
@@ -526,10 +605,12 @@ TidyControlLook::DrawScrollViewFrame(BView* view, BRect& rect,
 	// a single line, with nothing round it to compete with the window's frame
 	BRect outer(rect);
 	view->PushState();
-	_DrawFrame(view, outer, base, base, base, base, borders);
+	for (int32 i = 0; i < (int32)line_width(0); i++)
+		_DrawFrame(view, outer, base, base, base, base, borders);
 	if ((flags & B_FOCUSED) == 0) {
 		const rgb_color line = contrast(base, 0.28f);
-		_DrawFrame(view, outer, line, line, line, line, borders);
+		for (int32 i = 0; i < (int32)line_width(1); i++)
+			_DrawFrame(view, outer, line, line, line, line, borders);
 	}
 	view->PopState();
 
@@ -550,12 +631,16 @@ TidyControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	// strip along the window's bottom.
 	const rgb_color fill = _ScrollBarColor(orientation);
 
+	// as wide as BScrollBar keeps its parts in, a pixel at 100%
+	const float line = line_width(0);
 	view->PushState();
 	view->SetHighColor(fill);
-	view->StrokeRect(rect);
+	for (int32 i = 0; i < (int32)line; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 	if (orientation == B_VERTICAL) {
 		view->SetHighColor(contrast(fill, 0.06f));
-		view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
+		view->FillRect(BRect(rect.left, rect.top, rect.left + line - 1,
+			rect.bottom));
 		_StrokeFarEdge(view, rect, orientation);
 
 		const float header = _HeaderBottom(view);
@@ -563,7 +648,8 @@ TidyControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 			_FillHeader(view, rect, header);
 	} else {
 		view->SetHighColor(contrast(fill, 0.22f));
-		view->StrokeLine(rect.LeftTop(), rect.RightTop());
+		view->FillRect(BRect(rect.left, rect.top, rect.right,
+			rect.top + line - 1));
 	}
 	view->PopState();
 }
@@ -580,35 +666,36 @@ TidyControlLook::_DrawArrow(BView* view, BRect rect, int32 direction,
 	const float along = (horizontal ? rect.Width() : rect.Height()) + 1;
 
 	// the mockups' arrow if there's room; short of it, without its faint tip and
-	// the faint row under its base
-	if (across >= kArrowColumns && along >= kArrowRows - 2) {
-		const int32 first = along >= kArrowRows ? 0 : 1;
+	// the faint row under its base; each of its pixels a block u pixels square
+	const float u = client_ui_unit();
+	if (across >= kArrowColumns * u && along >= (kArrowRows - 2) * u) {
+		const int32 first = along >= kArrowRows * u ? 0 : 1;
 		const int32 rows = kArrowRows - 2 * first;
 		const float x0 = floorf((rect.left + rect.right + 1
-			- (horizontal ? rows : kArrowColumns)) / 2);
+			- (horizontal ? rows : kArrowColumns) * u) / 2);
 		const float y0 = floorf((rect.top + rect.bottom + 1
-			- (horizontal ? kArrowColumns : rows)) / 2);
+			- (horizontal ? kArrowColumns : rows) * u) / 2);
 		for (int32 row = 0; row < rows; row++) {
 			const char* cells = kArrow[row + first];
 			for (int32 column = 0; column < kArrowColumns; column++) {
 				float x, y;
 				switch (direction) {
 					case B_LEFT_ARROW:
-						x = x0 + row;
-						y = y0 + column;
+						x = x0 + row * u;
+						y = y0 + column * u;
 						break;
 					case B_RIGHT_ARROW:
-						x = x0 + rows - 1 - row;
-						y = y0 + column;
+						x = x0 + (rows - 1 - row) * u;
+						y = y0 + column * u;
 						break;
 					case B_DOWN_ARROW:
-						x = x0 + column;
-						y = y0 + rows - 1 - row;
+						x = x0 + column * u;
+						y = y0 + (rows - 1 - row) * u;
 						break;
 					case B_UP_ARROW:
 					default:
-						x = x0 + column;
-						y = y0 + row;
+						x = x0 + column * u;
+						y = y0 + row * u;
 						break;
 				}
 				switch (cells[column]) {
@@ -624,7 +711,7 @@ TidyControlLook::_DrawArrow(BView* view, BRect rect, int32 direction,
 					default:
 						continue;
 				}
-				view->FillRect(BRect(x, y, x, y));
+				view->FillRect(BRect(x, y, x + u - 1, y + u - 1));
 			}
 		}
 		return;
@@ -748,13 +835,15 @@ TidyControlLook::DrawScrollBarBackground(BView* view, BRect& rect1,
 	// either side of the thumb.
 	BRect whole(std::min(rect1.left, rect2.left), std::min(rect1.top, rect2.top),
 		std::max(rect1.right, rect2.right), std::max(rect1.bottom, rect2.bottom));
+	// its pixels and the thumb's shadow under it a block u pixels square
+	const float u = client_ui_unit();
 	BRect groove(_ThumbRect(whole, orientation));
 	if (orientation == B_VERTICAL) {
-		groove.right++;
-		groove.InsetBy(0, 2);
+		groove.right += u;
+		groove.InsetBy(0, 2 * u);
 	} else {
-		groove.bottom++;
-		groove.InsetBy(2, 0);
+		groove.bottom += u;
+		groove.InsetBy(2 * u, 0);
 	}
 	const rgb_color background = _ScrollBarColor(orientation);
 
@@ -771,9 +860,8 @@ TidyControlLook::DrawScrollBarBackground(BView* view, BRect& rect1,
 			continue;
 		view->PushState();
 		view->ClipToRect(*parts[i]);
-		fill_rounded(view, groove, 3, _GrooveColor(background, 0.07f));
-		view->FillRect(BRect(groove.left + 1, groove.top + 1, groove.right - 1,
-			groove.bottom - 1), gradient);
+		fill_rounded(view, groove, 3, _GrooveColor(background, 0.07f), u);
+		view->FillRect(groove.InsetByCopy(u, u), gradient);
 		view->PopState();
 	}
 }
@@ -814,35 +902,38 @@ TidyControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	_StrokeFarEdge(view, rect, orientation);
 
 	if ((flags & B_DISABLED) == 0) {
+		// each of its pixels a block u pixels square
+		const float u = client_ui_unit();
+
 		// the groove carries on behind it
 		BRect groove(_ThumbRect(rect, orientation));
 		if (orientation == B_VERTICAL)
-			groove.right++;
+			groove.right += u;
 		else
-			groove.bottom++;
+			groove.bottom += u;
 		view->SetHighColor(_GrooveColor(background, 0.07f));
 		view->FillRect(groove);
 		view->SetHighColor(_GrooveColor(background, 0.05f));
 		view->FillRect(orientation == B_VERTICAL
-			? groove.InsetByCopy(1, 0) : groove.InsetByCopy(0, 1));
+			? groove.InsetByCopy(u, 0) : groove.InsetByCopy(0, u));
 
 		// a capsule, across the bar's middle, with a soft shadow on the groove
 		BRect pill(_ThumbRect(rect, orientation));
 		if (orientation == B_VERTICAL)
-			pill.InsetBy(0, 3);
+			pill.InsetBy(0, 3 * u);
 		else
-			pill.InsetBy(3, 0);
+			pill.InsetBy(3 * u, 0);
 		const float radius = std::min(3.0f, floorf((orientation == B_VERTICAL
-			? pill.Width() : pill.Height()) / 2));
-		fill_rounded(view, pill.OffsetByCopy(1, 1), radius,
-			_GrooveColor(background, 0.07f));
+			? pill.Width() : pill.Height()) / (2 * u)));
+		fill_rounded(view, pill.OffsetByCopy(u, u), radius,
+			_GrooveColor(background, 0.07f), u);
 
 		const bool dark = is_dark(background);
 		const rgb_color line = dark ? mix(base, kBlack, 0.65f)
 			: mix(base, kBlack, 0.34f);
-		fill_rounded(view, pill, radius, line);
-		fill_rounded(view, pill.InsetByCopy(1, 1), std::max(0.0f, radius - 1),
-			base);
+		fill_rounded(view, pill, radius, line, u);
+		fill_rounded(view, pill.InsetByCopy(u, u), std::max(0.0f, radius - 1),
+			base, u);
 	}
 
 	view->PopState();
@@ -862,12 +953,14 @@ TidyControlLook::DrawGroupFrame(BView* view, BRect& rect,
 	}
 
 	// one soft line with rounded corners
+	// its line a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
-	fill_rounded(view, rect, 4, contrast(base, 0.25f));
-	fill_rounded(view, rect.InsetByCopy(1, 1), 3, base);
+	fill_rounded(view, rect, 4, contrast(base, 0.25f), u);
+	fill_rounded(view, rect.InsetByCopy(u, u), 3, base, u);
 	view->PopState();
 
-	rect.InsetBy(3, 3);
+	rect.InsetBy(3 * u, 3 * u);
 }
 
 
