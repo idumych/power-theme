@@ -53,6 +53,18 @@ static const float kResizeCornerLength = 15;
 static const float kBorderResizeLength = 22;
 
 
+/*!	How many pixels across one pixel of the 100% drawing is: a whole number at
+	the user interface scale, so that lines and boxes stay sharp; 1 where the
+	system has none.
+*/
+static float
+ui_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1;
+}
+
+
 static void
 offset_rect(BRect& rect, BPoint offset)
 {
@@ -223,7 +235,8 @@ System7Decorator::_DoLayout()
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = 1;
+			// a line, a pixel wide at 100%
+			fBorderWidth = (int32)ui_unit();
 			break;
 
 		default:
@@ -232,14 +245,15 @@ System7Decorator::_DoLayout()
 	}
 
 	if (fBorderWidth > 0) {
-		fLeftBorder.Set(fFrame.left - 1, fFrame.top, fFrame.left - 1,
+		const float w = fBorderWidth;
+		fLeftBorder.Set(fFrame.left - w, fFrame.top, fFrame.left - 1,
 			fFrame.bottom);
-		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + 1,
+		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + w,
 			fFrame.bottom);
-		fTopBorder.Set(fFrame.left - 1, fFrame.top - 1, fFrame.right + 1,
+		fTopBorder.Set(fFrame.left - w, fFrame.top - w, fFrame.right + w,
 			fFrame.top - 1);
-		fBottomBorder.Set(fFrame.left - 1, fFrame.bottom + 1, fFrame.right + 1,
-			fFrame.bottom + 1);
+		fBottomBorder.Set(fFrame.left - w, fFrame.bottom + 1, fFrame.right + w,
+			fFrame.bottom + w);
 	} else {
 		fLeftBorder.Set(0, 0, -1, -1);
 		fRightBorder.Set(0, 0, -1, -1);
@@ -251,7 +265,8 @@ System7Decorator::_DoLayout()
 
 	if (_HasResizeCorner()) {
 		// the content's corner, as far in as a scroll bar's width
-		const float knob = roundf(kResizeCornerLength * _Scale()) + fBorderWidth;
+		const float knob = roundf(kResizeCornerLength * _Scale())
+			+ fBorderWidth - ui_unit() + 1;
 		fResizeRect.Set(fBottomBorder.right - knob,
 			fBottomBorder.bottom - knob, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -308,13 +323,17 @@ System7Decorator::_DrawFrame(BRect rect)
 	const rgb_color edge = IsFocus(fTopTab)
 		? fFocusFrameColor : fNonFocusFrameColor;
 	const BRect& r = fBorderRect;
+	const float w = fBorderWidth;
 
 	if (!_HasFullTitleBar())
-		fDrawingEngine->StrokeLine(r.LeftTop(), r.RightTop(), edge);
-	fDrawingEngine->StrokeLine(BPoint(r.left, r.top + 1), r.LeftBottom(), edge);
-	fDrawingEngine->StrokeLine(BPoint(r.right, r.top + 1), r.RightBottom(),
-		edge);
-	fDrawingEngine->StrokeLine(r.LeftBottom(), r.RightBottom(), edge);
+		fDrawingEngine->FillRect(BRect(r.left, r.top, r.right, r.top + w - 1),
+			edge);
+	fDrawingEngine->FillRect(BRect(r.left, r.top + w, r.left + w - 1,
+		r.bottom), edge);
+	fDrawingEngine->FillRect(BRect(r.right - w + 1, r.top + w, r.right,
+		r.bottom), edge);
+	fDrawingEngine->FillRect(BRect(r.left, r.bottom - w + 1, r.right,
+		r.bottom), edge);
 
 	if (_HasResizeCorner())
 		_DrawResizeCorner();
@@ -349,8 +368,11 @@ System7Decorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	const bool focus = IsFocus(tab);
 	const rgb_color edge = focus ? fFocusFrameColor : fNonFocusFrameColor;
 
-	fDrawingEngine->StrokeRect(t, edge);
-	BRect inside = t.InsetByCopy(1, 1);
+	// each line a pixel wide at 100%
+	const float u = ui_unit();
+	for (float i = 0; i < u; i++)
+		fDrawingEngine->StrokeRect(t.InsetByCopy(i, i), edge);
+	BRect inside = t.InsetByCopy(u, u);
 	if (!inside.IsValid())
 		return;
 
@@ -361,26 +383,26 @@ System7Decorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	}
 
 	fDrawingEngine->FillRect(inside & invalid, fFocusTabColor);
-	fDrawingEngine->StrokeLine(inside.LeftTop(),
-		BPoint(inside.right - 1, inside.top), kLight);
-	fDrawingEngine->StrokeLine(inside.LeftTop(),
-		BPoint(inside.left, inside.bottom - 1), kLight);
-	fDrawingEngine->StrokeLine(BPoint(inside.right, inside.top),
-		inside.RightBottom(), kShade);
-	fDrawingEngine->StrokeLine(inside.LeftBottom(), inside.RightBottom(),
-		kShade);
+	fDrawingEngine->FillRect(BRect(inside.left, inside.top, inside.right - u,
+		inside.top + u - 1), kLight);
+	fDrawingEngine->FillRect(BRect(inside.left, inside.top,
+		inside.left + u - 1, inside.bottom - u), kLight);
+	fDrawingEngine->FillRect(BRect(inside.right - u + 1, inside.top,
+		inside.right, inside.bottom), kShade);
+	fDrawingEngine->FillRect(BRect(inside.left, inside.bottom - u + 1,
+		inside.right, inside.bottom), kShade);
 
 	// the stripes, from the third row inside the edges to as far from the
-	// bottom, with a gap round each box and the title
+	// bottom, with a gap round each box and the title; each a row of blocks
 	BRect title = _TitleRect(tab);
-	title.InsetBy(-kTitleGap, 0);
-	BRect gaps[3] = { tab->closeRect.InsetByCopy(-1, -1),
-		tab->zoomRect.InsetByCopy(-1, -1), title };
-	for (float y = t.top + 4; y <= t.bottom - 4; y += 2) {
-		if (y < invalid.top || y > invalid.bottom)
+	title.InsetBy(-_S(kTitleGap), 0);
+	BRect gaps[3] = { tab->closeRect.InsetByCopy(-u, -u),
+		tab->zoomRect.InsetByCopy(-u, -u), title };
+	for (float y = t.top + 4 * u; y <= t.bottom - 4 * u; y += 2 * u) {
+		if (y + u - 1 < invalid.top || y > invalid.bottom)
 			continue;
-		float x = t.left + 2;
-		const float end = t.right - 2;
+		float x = t.left + 2 * u;
+		const float end = t.right - 2 * u;
 		while (x <= end) {
 			float stop = end;
 			float next = end + 1;
@@ -394,7 +416,7 @@ System7Decorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 				}
 			}
 			if (stop >= x) {
-				fDrawingEngine->StrokeLine(BPoint(x, y), BPoint(stop, y),
+				fDrawingEngine->FillRect(BRect(x, y, stop, y + u - 1),
 					kStripe);
 			}
 			x = std::max(next, x + 1);
@@ -423,10 +445,11 @@ System7Decorator::_TitleRect(const Decorator::Tab* tab) const
 	float x = floorf((t.left + t.right + 1 - width) / 2);
 	x = std::max(left, std::min(x, right - width));
 	// in the middle of the plain rows inside the edges
-	const float top = t.top + 2;
-	const float space = t.bottom - 2 - top;
+	const float u = ui_unit();
+	const float top = t.top + 2 * u;
+	const float space = t.bottom - 2 * u - top;
 	const float baseline = floorf(top + (space + fontHeight.ascent
-		- fontHeight.descent) / 2 + 1);
+		- fontHeight.descent) / 2 + u);
 	return BRect(x, baseline - ceilf(fontHeight.ascent), x + ceilf(width) - 1,
 		baseline);
 }
@@ -696,16 +719,18 @@ System7Decorator::_GetShadow(BRegion* region) const
 	if (fBorderWidth <= 0 || !fBorderRect.IsValid())
 		return;
 
+	// a pixel wide at 100%
+	const float u = ui_unit();
 	const BRect& r = fBorderRect;
-	region->Include(BRect(r.right + 1, r.top + 1, r.right + 1, r.bottom + 1));
-	region->Include(BRect(r.left + 1, r.bottom + 1, r.right + 1, r.bottom + 1));
+	region->Include(BRect(r.right + 1, r.top + u, r.right + u, r.bottom + u));
+	region->Include(BRect(r.left + u, r.bottom + 1, r.right + u, r.bottom + u));
 	for (int32 i = 0; i < fTabList.CountItems(); i++) {
 		const BRect& t = fTabList.ItemAt(i)->tabRect;
 		if (t.IsValid() && t.right >= r.right)
-			region->Include(BRect(t.right + 1, t.top + 1, t.right + 1, t.bottom));
+			region->Include(BRect(t.right + 1, t.top + u, t.right + u, t.bottom));
 		else if (t.IsValid())
-			region->Include(BRect(t.right + 1, t.top + 1, t.right + 1,
-				t.bottom - 1));
+			region->Include(BRect(t.right + 1, t.top + u, t.right + u,
+				t.bottom - u));
 	}
 }
 
@@ -759,7 +784,7 @@ System7Decorator::_TabWidth(const Decorator::Tab* tab) const
 	const float size = _ButtonSize();
 	const float edge = _ButtonEdge();
 
-	float width = 2 * edge + 2 * size + 2 * kTitleGap + 2 * 4;
+	float width = 2 * edge + 2 * size + 2 * _S(kTitleGap) + 2 * _S(4);
 	const char* title = tab->title.String();
 	return width + ceilf(fDrawState.Font().StringWidth(title, strlen(title)));
 }
@@ -786,6 +811,14 @@ System7Decorator::_Scale() const
 }
 
 
+//!	\a value, in pixels at 100%, at the scale.
+float
+System7Decorator::_S(float value) const
+{
+	return roundf(value * _Scale());
+}
+
+
 float
 System7Decorator::_TitleHeight() const
 {
@@ -796,7 +829,7 @@ System7Decorator::_TitleHeight() const
 float
 System7Decorator::_ButtonSize() const
 {
-	return _IsSmall() ? kSmallBox : kLargeBox;
+	return (_IsSmall() ? kSmallBox : kLargeBox) * ui_unit();
 }
 
 
@@ -804,7 +837,7 @@ System7Decorator::_ButtonSize() const
 float
 System7Decorator::_ButtonEdge() const
 {
-	return _IsSmall() ? 7 : 9;
+	return _S(_IsSmall() ? 7 : 9);
 }
 
 
@@ -831,7 +864,9 @@ System7Decorator::_ButtonSlot(const Decorator::Tab* tab, int32 slot) const
 	const BRect& t = tab->tabRect;
 	const float size = _ButtonSize();
 	// in the middle of the rows inside the light and shaded edges
-	const float top = t.top + 2 + floorf((t.Height() + 1 - 4 - size) / 2);
+	const float u = ui_unit();
+	const float top = t.top + 2 * u + floorf((t.Height() + 1 - 4 * u - size)
+		/ 2);
 	const float left = slot == 0 ? t.left + _ButtonEdge()
 		: t.right - _ButtonEdge() - size + 1;
 	return BRect(left, top, left + size - 1, top + size - 1);
@@ -867,7 +902,8 @@ System7Decorator::_LayoutTabs()
 	float left = fBorderRect.left;
 	float width = fBorderRect.Width() + 1;
 	const float height = _TitleHeight();
-	const float bottom = fBorderRect.top;
+	// over the frame's top line, all of its rows
+	const float bottom = fBorderRect.top + fBorderWidth - 1;
 	const float top = bottom - height + 1;
 	if (fBeOSTabs && count == 1) {
 		Decorator::Tab* tab = fTabList.ItemAt(0);
@@ -901,7 +937,7 @@ System7Decorator::_LayoutTabs()
 		// in the middle, with stripes between
 		float reserved = edge;
 		if (closable || zoomable)
-			reserved = edge + size + kTitleGap + 4;
+			reserved = edge + size + _S(kTitleGap) + _S(4);
 
 		const float room = (tabRight - tabLeft + 1) - 2 * reserved;
 		const float taken = 2 * reserved;
@@ -940,30 +976,42 @@ System7Decorator::_DrawResizeCorner()
 	const BRect corner(fFrame.right - length + 1, fFrame.bottom - length + 1,
 		fFrame.right, fFrame.bottom);
 	fDrawingEngine->FillRect(corner, kCornerFace);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(), kBlack);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(), kBlack);
+	// its lines a pixel wide at 100%
+	const float u = ui_unit();
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top, corner.right,
+		corner.top + u - 1), kBlack);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top,
+		corner.left + u - 1, corner.bottom), kBlack);
 
 	if (!IsFocus(fTopTab))
 		return;
 
-	_DrawSquare(BRect(corner.left + 4, corner.top + 4, corner.left + 12,
-		corner.top + 12), kBoxFace);
-	_DrawSquare(BRect(corner.left + 3, corner.top + 3, corner.left + 8,
-		corner.top + 8), kSmallSquareFace);
+	// the squares reach 13 of its 15 pixels in at 100%; each of their pixels
+	// is a block that many fit in the corner
+	const float p = std::max(1.0f, std::min(u,
+		floorf(length / kResizeCornerLength)));
+	_DrawSquare(BRect(corner.left + 4 * p, corner.top + 4 * p,
+		corner.left + 13 * p - 1, corner.top + 13 * p - 1), kBoxFace, p);
+	_DrawSquare(BRect(corner.left + 3 * p, corner.top + 3 * p,
+		corner.left + 9 * p - 1, corner.top + 9 * p - 1), kSmallSquareFace, p);
 }
 
 
-//!	A square with a dark edge, lit inside along its top and left.
+/*!	A square with a dark edge, lit inside along its top and left, its lines
+	\a pixel wide.
+*/
 void
-System7Decorator::_DrawSquare(BRect rect, rgb_color face)
+System7Decorator::_DrawSquare(BRect rect, rgb_color face, float pixel)
 {
-	fDrawingEngine->StrokeRect(rect, kDark);
-	fDrawingEngine->StrokeLine(BPoint(rect.left + 1, rect.top + 1),
-		BPoint(rect.right - 1, rect.top + 1), kLight);
-	fDrawingEngine->StrokeLine(BPoint(rect.left + 1, rect.top + 1),
-		BPoint(rect.left + 1, rect.bottom - 1), kLight);
-	fDrawingEngine->FillRect(BRect(rect.left + 2, rect.top + 2, rect.right - 1,
-		rect.bottom - 1), face);
+	const float p = pixel;
+	for (float i = 0; i < p; i++)
+		fDrawingEngine->StrokeRect(rect.InsetByCopy(i, i), kDark);
+	fDrawingEngine->FillRect(BRect(rect.left + p, rect.top + p,
+		rect.right - p, rect.top + 2 * p - 1), kLight);
+	fDrawingEngine->FillRect(BRect(rect.left + p, rect.top + p,
+		rect.left + 2 * p - 1, rect.bottom - p), kLight);
+	fDrawingEngine->FillRect(BRect(rect.left + 2 * p, rect.top + 2 * p,
+		rect.right - p, rect.bottom - p), face);
 }
 
 
@@ -983,45 +1031,68 @@ System7Decorator::_DrawBox(Decorator::Tab* tab, bool direct, BRect rect,
 	const bool copyToFront = fDrawingEngine->CopyToFrontEnabled();
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
-	const float l = rect.left, t = rect.top, r = rect.right, b = rect.bottom;
-	// the outer edge
-	fDrawingEngine->StrokeLine(BPoint(l, t), BPoint(r, t), kDark);
-	fDrawingEngine->StrokeLine(BPoint(l, t), BPoint(l, b), kDark);
-	fDrawingEngine->StrokeLine(BPoint(r, t + 1), BPoint(r, b), kLight);
-	fDrawingEngine->StrokeLine(BPoint(l + 1, b), BPoint(r, b), kLight);
-	// the face's edges
-	fDrawingEngine->StrokeLine(BPoint(l + 1, t + 1), BPoint(r - 1, t + 1),
-		pressed ? kDark : kLight);
-	fDrawingEngine->StrokeLine(BPoint(l + 1, t + 1), BPoint(l + 1, b - 1),
-		pressed ? kDark : kLight);
-	fDrawingEngine->StrokeLine(BPoint(r - 1, t + 2), BPoint(r - 1, b - 1),
-		pressed ? kLight : kDark);
-	fDrawingEngine->StrokeLine(BPoint(l + 2, b - 1), BPoint(r - 1, b - 1),
-		pressed ? kLight : kDark);
+	// drawn as at 100%, each of its pixels a block u pixels square: a line
+	// from (x0, y0) to (x1, y1) in the picture's pixels, across, down or
+	// diagonal
+	const float u = ui_unit();
+	const int32 n = (int32)((rect.Width() + 1) / u);
+	auto line = [&](int32 x0, int32 y0, int32 x1, int32 y1, rgb_color color) {
+		const int32 steps = std::max(abs(x1 - x0), abs(y1 - y0));
+		const int32 dx = x1 > x0 ? 1 : x1 < x0 ? -1 : 0;
+		const int32 dy = y1 > y0 ? 1 : y1 < y0 ? -1 : 0;
+		if (u == 1) {
+			// as a line, which the drawing engine smooths as at 100%
+			fDrawingEngine->StrokeLine(BPoint(rect.left + x0, rect.top + y0),
+				BPoint(rect.left + x1, rect.top + y1), color);
+			return;
+		}
+		if (dx == 0 || dy == 0) {
+			const float left = rect.left + std::min(x0, x1) * u;
+			const float top = rect.top + std::min(y0, y1) * u;
+			fDrawingEngine->FillRect(BRect(left, top,
+				rect.left + (std::max(x0, x1) + 1) * u - 1,
+				rect.top + (std::max(y0, y1) + 1) * u - 1), color);
+			return;
+		}
+		for (int32 i = 0; i <= steps; i++) {
+			const float left = rect.left + (x0 + i * dx) * u;
+			const float top = rect.top + (y0 + i * dy) * u;
+			fDrawingEngine->FillRect(BRect(left, top, left + u - 1,
+				top + u - 1), color);
+		}
+	};
 
-	const BRect face(l + 2, t + 2, r - 2, b - 2);
-	fDrawingEngine->FillRect(face, pressed ? kStripe : kBoxFace);
+	const int32 l = 0, t = 0, r = n - 1, b = n - 1;
+	// the outer edge
+	line(l, t, r, t, kDark);
+	line(l, t, l, b, kDark);
+	line(r, t + 1, r, b, kLight);
+	line(l + 1, b, r, b, kLight);
+	// the face's edges
+	line(l + 1, t + 1, r - 1, t + 1, pressed ? kDark : kLight);
+	line(l + 1, t + 1, l + 1, b - 1, pressed ? kDark : kLight);
+	line(r - 1, t + 2, r - 1, b - 1, pressed ? kLight : kDark);
+	line(l + 2, b - 1, r - 1, b - 1, pressed ? kLight : kDark);
+
+	// the face, in the picture's pixels
+	const int32 fl = l + 2, ft = t + 2, fr = r - 2, fb = b - 2;
+	fDrawingEngine->FillRect(BRect(rect.left + fl * u, rect.top + ft * u,
+		rect.left + (fr + 1) * u - 1, rect.top + (fb + 1) * u - 1),
+		pressed ? kStripe : kBoxFace);
 
 	if (pressed) {
-		const BPoint middle(floorf((face.left + face.right) / 2),
-			floorf((face.top + face.bottom) / 2));
-		const float reach = floorf(face.Width() / 2);
-		fDrawingEngine->StrokeLine(BPoint(middle.x - reach, middle.y),
-			BPoint(middle.x + reach, middle.y), kBlack);
-		fDrawingEngine->StrokeLine(BPoint(middle.x, middle.y - reach),
-			BPoint(middle.x, middle.y + reach), kBlack);
-		fDrawingEngine->StrokeLine(BPoint(middle.x - reach, middle.y - reach),
-			BPoint(middle.x + reach, middle.y + reach), kBlack);
-		fDrawingEngine->StrokeLine(BPoint(middle.x - reach, middle.y + reach),
-			BPoint(middle.x + reach, middle.y - reach), kBlack);
+		const int32 mx = (fl + fr) / 2;
+		const int32 my = (ft + fb) / 2;
+		const int32 reach = (fr - fl) / 2;
+		line(mx - reach, my, mx + reach, my, kBlack);
+		line(mx, my - reach, mx, my + reach, kBlack);
+		line(mx - reach, my - reach, mx + reach, my + reach, kBlack);
+		line(mx - reach, my + reach, mx + reach, my - reach, kBlack);
 	} else if (glyph == GLYPH_ZOOM) {
 		// four sevenths of the way across and down
-		const float corner = face.left + floorf((face.Width() + 1) * 4 / 7);
-		fDrawingEngine->StrokeLine(BPoint(corner, face.top),
-			BPoint(corner, corner - face.left + face.top), kDark);
-		fDrawingEngine->StrokeLine(
-			BPoint(face.left, corner - face.left + face.top),
-			BPoint(corner, corner - face.left + face.top), kDark);
+		const int32 corner = fl + (fr - fl + 1) * 4 / 7;
+		line(corner, ft, corner, corner - fl + ft, kDark);
+		line(fl, corner - fl + ft, corner, corner - fl + ft, kDark);
 	}
 
 	fDrawingEngine->SetCopyToFrontEnabled(copyToFront);

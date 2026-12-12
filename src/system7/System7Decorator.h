@@ -115,6 +115,7 @@ private:
 			float				_ButtonSize() const;
 			float				_ButtonEdge() const;
 			float				_ButtonGap() const;
+			float				_S(float value) const;
 			BRect				_ButtonSlot(const Decorator::Tab* tab,
 									int32 slot) const;
 			void				_LayoutTabs();
@@ -124,7 +125,8 @@ private:
 			BRect				_TitleRect(const Decorator::Tab* tab) const;
 			void				_GetShadow(BRegion* region) const;
 			void				_DrawShadow(BRect invalid);
-			void				_DrawSquare(BRect rect, rgb_color face);
+			void				_DrawSquare(BRect rect, rgb_color face,
+									float pixel);
 			void				_DrawResizeCorner();
 			void				_DrawBox(Decorator::Tab* tab, bool direct,
 									BRect rect, bool pressed, glyph glyph,
