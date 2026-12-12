@@ -348,6 +348,50 @@ TidyControlLook::~TidyControlLook()
 //	#pragma mark - menu bars and column headers
 
 
+/*!	BMenuBar's own item margins for the plain font, with the text moved up
+	by kMenuTextShift at 100%, scaled. BMenu keeps a bar with its own margins
+	at least as high as at 100%, scaled, but not one whose margins were set,
+	so the bottom one makes up the difference. False at 100% where the margins
+	have no room to move the text.
+*/
+static bool
+shifted_menu_margins(BMenuBar* menuBar, float& lr, float& top, float& bottom)
+{
+	const float scale = client_ui_scale();
+	const float size = be_plain_font->Size();
+	const float tb = size / 6;
+	// at 100% only where the margins have room for it all, as before; scaled,
+	// as far as they have room
+	float shift = roundf(kMenuTextShift * scale);
+	if (scale == 1.0f && tb < shift)
+		return false;
+	shift = std::min(shift, tb);
+
+	lr = size * 2 / 3;
+	top = tb - shift;
+	bottom = tb + shift;
+	if (scale == 1.0f)
+		return true;
+
+	// as BMenu::_ComputeRowLayout() has it, with the margins and at 100%
+	BFont font;
+	menuBar->GetFont(&font);
+	font_height fh;
+	font.GetHeight(&fh);
+	const float height = std::max(ceilf(fh.ascent + fh.descent + top + bottom),
+		ceilf(fh.ascent + fh.descent + fh.leading) + top + bottom);
+	font.SetSize(font.Size() / scale);
+	font_height fh100;
+	font.GetHeight(&fh100);
+	const float pad100 = 2 * tb / scale;
+	const float height100 = std::max(ceilf(fh100.ascent + fh100.descent
+		+ pad100), ceilf(fh100.ascent + fh100.descent + fh100.leading)
+		+ pad100);
+	bottom += std::max(0.0f, roundf((height100 + 1) * scale) - 1 - height);
+	return true;
+}
+
+
 void
 TidyControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
@@ -391,9 +435,16 @@ TidyControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 		MenuMargins menu(menuBar);
 		float left, top, right, bottom;
 		menu.GetItemMargins(&left, &top, &right, &bottom);
-		if (top >= bottom && top >= kMenuTextShift)
-			menu.SetItemMargins(left, top - kMenuTextShift, right,
-				bottom + kMenuTextShift);
+		// the bar's own margins, or ones moved before: margins set once no
+		// longer follow the font, so they are worked out again each time
+		float newLeft, newTop, newBottom;
+		if (left == right && top <= bottom
+			&& shifted_menu_margins(menuBar, newLeft, newTop, newBottom)
+			&& (newLeft != left || newTop != top || newBottom != bottom)) {
+			menu.SetItemMargins(newLeft, newTop, newLeft, newBottom);
+			if (newTop + newBottom != top + bottom)
+				menuBar->InvalidateLayout();
+		}
 	}
 
 	view->PopState();
