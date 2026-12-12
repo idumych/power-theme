@@ -112,8 +112,7 @@ public:
 
 private:
 			void				_DrawArrow(BView* view, BRect rect,
-									int32 direction, const rgb_color& line,
-									const rgb_color& fill);
+									int32 direction, const rgb_color& color);
 };
 
 
