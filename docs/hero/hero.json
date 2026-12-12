@@ -2,12 +2,12 @@
   "name": "power-theme",
   "title": ["One click,", "a whole new look."],
   "subtitle": ["A theme manager for Renku OS and Haiku: window", "borders, controls, colours, fonts and icons."],
-  "chips": [["Renku OS", ".hpkg"], ["Haiku", ".hpkg"], ["Theme Manager", "themes"], ["freedesktop", "icons"]],
-  "footer": "borders  ·  controls  ·  Photon and Leopard shells",
+  "chips": [["Renku OS", "x86_64 · arm64"], ["HiDPI", "100–300%"], ["Theme Manager", "themes"], ["freedesktop", "icons"]],
+  "footer": "Power Theme 1.4  ·  HiDPI  ·  Photon and Leopard shells",
   "style": "beos",
   "cards": [
     {"path": "../screenshots/themes-window.png", "caption": "Power Theme", "x": 590, "y": 40, "width": 290, "angle": 3},
-    {"path": "../screenshots/amigaos3.png", "caption": "AmigaOS 3", "x": 935, "y": 34, "width": 300, "angle": -4},
+    {"path": "../screenshots/hidpi-qnx-100-200.png", "caption": "QNX at 200%", "crop": [800, 0, 1576, 640], "x": 935, "y": 34, "width": 300, "angle": -4},
     {"path": "../screenshots/haiku-light.png", "caption": "Haiku", "x": 590, "y": 340, "width": 290, "angle": 0},
     {"path": "../screenshots/leopard.png", "caption": "Leopard", "x": 975, "y": 340, "width": 290, "angle": 0}
   ],
