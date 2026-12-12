@@ -40,6 +40,23 @@ client_ui_unit()
 }
 
 
+/*!	In an application: how many pixels wide the line of a frame that is
+	\a index pixels in from the edge at 100% is, as Renku's own look draws
+	it: each line ends where its 100% pixel ends scaled, rounded down. The
+	lines of a frame n pixels wide at 100% then fill the floor(n * scale)
+	pixels that BScrollView leaves for it: at 150% they are 1, 2, 1, 2...
+	pixels wide, at 200% all 2. 1 where there is no scale.
+*/
+static inline int
+client_line_width(int index)
+{
+	const float scale = std::max(1.0f, client_ui_scale());
+	// a little slack, so that 3 * 1.25 doesn't round down to 3.74999
+	return (int)(floorf((index + 1) * scale + 0.001f)
+		- floorf(index * scale + 0.001f));
+}
+
+
 /*!	Places a 100% pixel drawing of a frame on a rectangle at the scale, each
 	of its pixels a block \a unit pixels square, counted in from the edge it
 	belongs to. Left(k) is where the k-th column in from the left starts and
