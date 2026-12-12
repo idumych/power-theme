@@ -74,6 +74,7 @@ protected:
 									float* inset) const;
 
 	virtual	void				_GetFootprint(BRegion* region);
+	virtual	void				_ResizeBy(BPoint offset, BRegion* dirty);
 
 	virtual	void				_FontsChanged(DesktopSettings& settings,
 									BRegion* updateRegion = NULL);

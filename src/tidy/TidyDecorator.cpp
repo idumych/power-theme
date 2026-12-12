@@ -245,6 +245,25 @@ TidyDecorator::_DoTabLayout()
 }
 
 
+/*!	TabDecorator sizes a lone tab again as the window is resized, as wide as
+	its own layout has it; Tidy's is as wide as its title needs.
+*/
+void
+TidyDecorator::_ResizeBy(BPoint offset, BRegion* dirty)
+{
+	const BRect before = fTitleBarRect;
+	TabDecorator::_ResizeBy(offset, dirty);
+	if (!_HasThinTop() || fTabList.CountItems() != 1)
+		return;
+
+	_DoTabLayout();
+	if (dirty != NULL) {
+		dirty->Include(before);
+		dirty->Include(fTitleBarRect);
+	}
+}
+
+
 void
 TidyDecorator::_GetButtonSizeAndOffset(const BRect& tabRect, float* _offset,
 	float* _size, float* _inset) const
