@@ -290,13 +290,14 @@ draw_triangle(BView* view, const BRect& rect, int32 direction,
 }
 
 
-//!	A dimple with its top left corner at x, y.
+//!	A dimple with its top left corner at x, y, its pixels unit pixels square.
 static void
-draw_dimple(BView* view, float x, float y)
+draw_dimple(BView* view, float x, float y, float unit = 1)
 {
 	for (int32 row = 0; row < 4; row++) {
 		for (int32 column = 0; column < 4; column++) {
-			fill_line(view, x + column, y + row, x + column, y + row,
+			fill_line(view, x + column * unit, y + row * unit,
+				x + column * unit + unit - 1, y + row * unit + unit - 1,
 				kDimple[row][column]);
 		}
 	}
@@ -741,23 +742,27 @@ NextControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	view->PushState();
 
-	fill_line(view, rect.left, rect.top, rect.right, rect.top, kBlack);
-	fill_line(view, rect.left, rect.top, rect.left, rect.bottom, kBlack);
-	fill_line(view, rect.left + 1, rect.bottom, rect.right, rect.bottom, kWhite);
-	fill_line(view, rect.right, rect.top + 1, rect.right, rect.bottom, kWhite);
-	const BRect well(rect.left + 1, rect.top + 1, rect.right - 1,
-		rect.bottom - 1);
-	fill_stipple(view, well, kWellDark, kWellLight);
+	// its lines and the stipple's squares a pixel wide at 100%
+	const float u = client_ui_unit();
+	const PixelGrid g(rect, u);
+	fill_line(view, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), kBlack);
+	fill_line(view, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(0), kBlack);
+	fill_line(view, g.Left(1), g.BottomStart(0), g.Right(0), g.Bottom(0),
+		kWhite);
+	fill_line(view, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(0),
+		kWhite);
+	const BRect well(g.Left(1), g.Top(1), g.Right(1), g.Bottom(1));
+	fill_stipple(view, well, kWellDark, kWellLight, u);
 
 	if (progressPosition > well.left) {
 		BRect bar(well);
 		bar.right = std::min(progressPosition, well.right);
 		fill_line(view, bar.left, bar.top, bar.right, bar.bottom, barColor);
-		if (bar.Height() >= 4) {
-			fill_line(view, bar.left, bar.top, bar.right, bar.top,
+		if (bar.Height() >= 4 * u) {
+			fill_line(view, bar.left, bar.top, bar.right, bar.top + u - 1,
 				mix(barColor, kWhite, 0.745f));
-			fill_line(view, bar.left, bar.bottom, bar.right, bar.bottom,
-				mix(barColor, kWhite, 0.5f));
+			fill_line(view, bar.left, bar.bottom - u + 1, bar.right,
+				bar.bottom, mix(barColor, kWhite, 0.5f));
 		}
 	}
 
@@ -915,16 +920,18 @@ NextControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// its edges a pixel wide at 100%, and the arrow 8 across and 7 deep
+	const float unit = client_ui_unit();
 	if (down && !disabled)
-		draw_pressed(view, rect);
+		draw_pressed(view, rect, true, unit);
 	else
-		draw_raised(view, rect, kScroller);
+		draw_raised(view, rect, kScroller, true, unit);
 
 	BRect glyph(rect);
-	glyph.right -= 1;
-	glyph.bottom -= 1;
+	glyph.right -= unit;
+	glyph.bottom -= unit;
 	draw_triangle(view, glyph, direction, disabled ? kArrowDisabled : kBlack,
-		4, 7);
+		4 * unit, 7 * unit);
 
 	view->PopState();
 }
@@ -950,7 +957,7 @@ NextControlLook::DrawScrollBarBackground(BView* view, BRect& rect,
 		return;
 
 	view->PushState();
-	fill_stipple(view, rect, kTrackDark, kTrackLight);
+	fill_stipple(view, rect, kTrackDark, kTrackLight, client_ui_unit());
 	view->PopState();
 }
 
@@ -977,25 +984,27 @@ NextControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	}
 
 	const BRect& t = rect;
-	draw_raised(view, t, kScroller);
+	// each of its pixels at 100% a block u pixels square
+	const float u = client_ui_unit();
+	draw_raised(view, t, kScroller, true, u);
 
 	// the dimples sit in the face, between the light edge and the two along
 	// the bottom and right, three apart along the thumb
 	const float across = orientation == B_VERTICAL
-		? floorf((t.left + 1 + t.right - 2 - 3) / 2)
-		: floorf((t.top + 1 + t.bottom - 2 - 3) / 2);
+		? floorf((t.left + u + t.right - 2 * u - 3 * u) / 2)
+		: floorf((t.top + u + t.bottom - 2 * u - 3 * u) / 2);
 	const float along = orientation == B_VERTICAL ? t.Height() : t.Width();
 	const float start = orientation == B_VERTICAL ? t.top : t.left;
-	if (along >= 15) {
-		const bool two = along >= 20;
-		const float span = two ? 11 : 4;
-		const float first = floorf(start + (along - 1 - span) / 2);
+	if (along >= 15 * u) {
+		const bool two = along >= 20 * u;
+		const float span = (two ? 11 : 4) * u;
+		const float first = floorf(start + (along - u - span) / 2);
 		for (int32 i = 0; i < (two ? 2 : 1); i++) {
-			const float position = first + i * 7;
+			const float position = first + i * 7 * u;
 			if (orientation == B_VERTICAL)
-				draw_dimple(view, across, position);
+				draw_dimple(view, across, position, u);
 			else
-				draw_dimple(view, position, across);
+				draw_dimple(view, position, across, u);
 		}
 	}
 
