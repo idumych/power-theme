@@ -53,6 +53,8 @@ public:
 #endif
 
 	struct Geometry {
+		float					unit;
+			// how many pixels across a pixel of the 100% drawing is
 		float					border;
 		float					titleHeight;
 		float					buttonWidth;
@@ -140,7 +142,7 @@ private:
 			void				_DrawTabFrame(BRect rect);
 
 			void				_DrawBevel(BRect rect, rgb_color topLeft,
-									rgb_color bottomRight);
+									rgb_color bottomRight, float width = 1);
 			void				_DrawButton(Decorator::Tab* tab, bool direct,
 									BRect rect, bool pressed,
 									const char* const* glyph);

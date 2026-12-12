@@ -130,6 +130,18 @@ static const int32 kGlyphWidth = 16;
 static const int32 kGlyphHeight = 14;
 
 
+/*!	How many pixels across each pixel of the frame's 100% drawing is: Renku's
+	user interface scale, rounded to a whole number so that lines stay sharp;
+	1 where there is no scale.
+*/
+static float
+decorator_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1.0f;
+}
+
+
 static void
 offset_rect(BRect& rect, BPoint offset)
 {
@@ -333,8 +345,8 @@ ReactionaryDecorator::_DoLayout()
 		case kLeftTitledWindowLook:
 			fBorderWidth = (int32)geometry.border;
 			// the title bar and the line under it, unless it's a tab on top
-			top = fBeOSTabs
-				? geometry.border : geometry.border + geometry.titleHeight + 1;
+			top = fBeOSTabs ? geometry.border
+				: geometry.border + geometry.titleHeight + geometry.unit;
 			break;
 
 		case B_MODAL_WINDOW_LOOK:
@@ -343,8 +355,8 @@ ReactionaryDecorator::_DoLayout()
 			break;
 
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = 1;
-			top = 1;
+			fBorderWidth = (int32)geometry.unit;
+			top = fBorderWidth;
 			break;
 
 		default:
@@ -371,7 +383,7 @@ ReactionaryDecorator::_DoLayout()
 
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
-	if (fBorderWidth > 1) {
+	if (fBorderWidth > geometry.unit) {
 		const float knob = roundf(kResizeKnobSize * (decorator_ui_scale() > 0
 			? decorator_ui_scale()
 			: std::max(fDrawState.Font().Size() / 12.0f, 1.0f)));
@@ -432,15 +444,17 @@ ReactionaryDecorator::_DrawFrame(BRect rect)
 	if (fTopTab->look == B_BORDERED_WINDOW_LOOK) {
 		// Menus and tool tips. A menu's raised edge is two pixels: this
 		// outer one, and the inner one the control look draws.
-		_DrawBevel(fBorderRect, fFrameEdge, fFrameDarkShadow);
+		_DrawBevel(fBorderRect, fFrameEdge, fFrameDarkShadow, fBorderWidth);
 		return;
 	}
 
+	// each line a pixel wide at 100%
+	const float unit = decorator_unit();
 	BRect outer(fBorderRect);
-	_DrawBevel(outer, fFrameFace, fFrameDarkShadow);
-	outer.InsetBy(1, 1);
-	_DrawBevel(outer, fFrameLight, fFrameShadow);
-	outer.InsetBy(1, 1);
+	_DrawBevel(outer, fFrameFace, fFrameDarkShadow, unit);
+	outer.InsetBy(unit, unit);
+	_DrawBevel(outer, fFrameLight, fFrameShadow, unit);
+	outer.InsetBy(unit, unit);
 
 	BRegion face(outer);
 	face.Exclude(fFrame);
@@ -487,9 +501,10 @@ ReactionaryDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 
 	BRect bar(_TitleRect(tab));
 	if (tab != fTabList.ItemAt(0)) {
-		fDrawingEngine->StrokeLine(bar.LeftTop(), bar.LeftBottom(),
-			fFrameFace);
-		bar.left++;
+		const float unit = decorator_unit();
+		fDrawingEngine->FillRect(BRect(bar.left, bar.top,
+			bar.left + unit - 1, bar.bottom), fFrameFace);
+		bar.left += unit;
 	}
 
 	BGradientLinear gradient;
@@ -828,21 +843,25 @@ ReactionaryDecorator::_Geometry() const
 	// Renku: the user interface scale, which the system fonts follow
 	const float scale = decorator_ui_scale() > 0 ? decorator_ui_scale()
 		: std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+	// the title bar's sizes at 100%, which only Renku's scale changes
+	const float sizes = decorator_ui_scale() > 0 ? decorator_ui_scale() : 1;
 
 	font_height fontHeight;
 	fDrawState.Font().GetHeight(fontHeight);
 	const float textHeight = ceilf(fontHeight.ascent + fontHeight.descent);
 
 	Geometry geometry;
-	geometry.border = 2 + roundf(2 * scale);
+	geometry.unit = decorator_unit();
+	// the two bevels' lines a pixel wide at 100%, and the face inside them
+	geometry.border = 2 * geometry.unit + roundf(2 * scale);
 	// 18 pixels, or 15 for tool windows, as on Windows, and more when the
 	// font needs it
-	geometry.titleHeight = std::max(small ? 15.0f : 18.0f,
-		textHeight + (small ? 2 : 4));
-	geometry.buttonHeight = geometry.titleHeight - 4;
-	geometry.buttonWidth = geometry.buttonHeight + 2;
-	geometry.buttonMargin = 2;
-	geometry.closeGap = 2;
+	geometry.titleHeight = std::max(roundf((small ? 15 : 18) * sizes),
+		textHeight + roundf((small ? 2 : 4) * sizes));
+	geometry.buttonHeight = geometry.titleHeight - roundf(4 * sizes);
+	geometry.buttonWidth = geometry.buttonHeight + roundf(2 * sizes);
+	geometry.buttonMargin = roundf(2 * sizes);
+	geometry.closeGap = roundf(2 * sizes);
 	geometry.titleInset = roundf(3 * scale);
 	geometry.cornerLength = roundf(16 * scale);
 	return geometry;
@@ -867,7 +886,7 @@ ReactionaryDecorator::_LayoutTabs(const Geometry& geometry)
 		// tab is as wide as its title; a stack's share the window's width.
 		fTitleBarRect.Set(fBorderRect.left,
 			fBorderRect.top - geometry.border - geometry.titleHeight,
-			fBorderRect.right, fBorderRect.top + 1);
+			fBorderRect.right, fBorderRect.top + 2 * geometry.unit - 1);
 		if (count == 1) {
 			Decorator::Tab* tab = fTabList.ItemAt(0);
 			const float width = std::min(_TabWidth(tab, geometry),
@@ -878,8 +897,9 @@ ReactionaryDecorator::_LayoutTabs(const Geometry& geometry)
 			fTitleBarRect.right = fTitleBarRect.left + width - 1;
 		}
 	} else {
-		fTitleBarRect.Set(fFrame.left, fFrame.top - 1 - geometry.titleHeight,
-			fFrame.right, fFrame.top - 2);
+		fTitleBarRect.Set(fFrame.left,
+			fFrame.top - geometry.unit - geometry.titleHeight, fFrame.right,
+			fFrame.top - geometry.unit - 1);
 	}
 
 	const float width = fTitleBarRect.Width() + 1;
@@ -1008,37 +1028,38 @@ ReactionaryDecorator::_TabWidth(const Decorator::Tab* tab,
 void
 ReactionaryDecorator::_DrawTabFrame(BRect rect)
 {
-	const BPoint bottomLeft = rect.LeftBottom();
-	const BPoint bottomRight = rect.RightBottom();
+	// each line a pixel wide at 100%; the outer left and top ones are the
+	// face, as the frame's
+	const float u = decorator_unit();
 	fDrawingEngine->FillRect(rect, fFrameFace);
-	fDrawingEngine->StrokeLine(bottomLeft, rect.LeftTop(), fFrameFace);
-	fDrawingEngine->StrokeLine(rect.LeftTop(), rect.RightTop(), fFrameFace);
-	fDrawingEngine->StrokeLine(rect.RightTop(), bottomRight, fFrameDarkShadow);
-	fDrawingEngine->StrokeLine(bottomLeft + BPoint(1, 0),
-		rect.LeftTop() + BPoint(1, 1), fFrameLight);
-	fDrawingEngine->StrokeLine(rect.LeftTop() + BPoint(1, 1),
-		rect.RightTop() + BPoint(-1, 1), fFrameLight);
-	fDrawingEngine->StrokeLine(rect.RightTop() + BPoint(-1, 1),
-		bottomRight + BPoint(-1, 0), fFrameShadow);
+	fDrawingEngine->FillRect(BRect(rect.right - u + 1, rect.top, rect.right,
+		rect.bottom), fFrameDarkShadow);
+	fDrawingEngine->FillRect(BRect(rect.left + u, rect.top + u,
+		rect.left + 2 * u - 1, rect.bottom), fFrameLight);
+	fDrawingEngine->FillRect(BRect(rect.left + u, rect.top + u,
+		rect.right - 2 * u, rect.top + 2 * u - 1), fFrameLight);
+	fDrawingEngine->FillRect(BRect(rect.right - 2 * u + 1, rect.top + u,
+		rect.right - u, rect.bottom), fFrameShadow);
 }
 
 
-/*!	One pixel wide frame round \a rect: \a topLeft along the top and left,
-	\a bottomRight along the bottom and right, which own the corners they
-	share.
+/*!	A frame one pixel wide at 100% round \a rect, \a width pixels at the
+	scale: \a topLeft along the top and left, \a bottomRight along the bottom
+	and right, which own the corners they share.
 */
 void
 ReactionaryDecorator::_DrawBevel(BRect rect, rgb_color topLeft,
-	rgb_color bottomRight)
+	rgb_color bottomRight, float width)
 {
-	fDrawingEngine->StrokeLine(rect.LeftTop(),
-		BPoint(rect.right - 1, rect.top), topLeft);
-	fDrawingEngine->StrokeLine(rect.LeftTop(),
-		BPoint(rect.left, rect.bottom - 1), topLeft);
-	fDrawingEngine->StrokeLine(rect.RightTop(), rect.RightBottom(),
-		bottomRight);
-	fDrawingEngine->StrokeLine(rect.LeftBottom(), rect.RightBottom(),
-		bottomRight);
+	const float w = width - 1;
+	fDrawingEngine->FillRect(BRect(rect.left, rect.top, rect.right - w - 1,
+		rect.top + w), topLeft);
+	fDrawingEngine->FillRect(BRect(rect.left, rect.top, rect.left + w,
+		rect.bottom - w - 1), topLeft);
+	fDrawingEngine->FillRect(BRect(rect.right - w, rect.top, rect.right,
+		rect.bottom), bottomRight);
+	fDrawingEngine->FillRect(BRect(rect.left, rect.bottom - w, rect.right,
+		rect.bottom), bottomRight);
 }
 
 
@@ -1056,28 +1077,54 @@ ReactionaryDecorator::_DrawButton(Decorator::Tab* tab, bool direct,
 	const bool copyToFront = fDrawingEngine->CopyToFrontEnabled();
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
+	// each line a pixel wide at 100%
+	const float unit = decorator_unit();
 	BRect bevel(rect);
 	if (pressed) {
-		_DrawBevel(bevel, kDarkShadow, kLight);
-		bevel.InsetBy(1, 1);
-		_DrawBevel(bevel, kShadow, kButtonFace);
+		_DrawBevel(bevel, kDarkShadow, kLight, unit);
+		bevel.InsetBy(unit, unit);
+		_DrawBevel(bevel, kShadow, kButtonFace, unit);
 	} else {
-		_DrawBevel(bevel, kLight, kDarkShadow);
-		bevel.InsetBy(1, 1);
-		_DrawBevel(bevel, kButtonFace, kShadow);
+		_DrawBevel(bevel, kLight, kDarkShadow, unit);
+		bevel.InsetBy(unit, unit);
+		_DrawBevel(bevel, kButtonFace, kShadow, unit);
 	}
-	bevel.InsetBy(1, 1);
+	bevel.InsetBy(unit, unit);
 	fDrawingEngine->FillRect(bevel, kButtonFace);
 
+	// The glyph's pixels are blocks of the scale's whole pixels, or as
+	// large as fit in the button, and of no fewer pixels than the glyph's
+	// ink needs inside the bevel.
 	const float width = rect.Width() + 1;
 	const float height = rect.Height() + 1;
-	const float pixel = std::max(1.0f, floorf(std::min(width / kGlyphWidth,
+	float pixel = std::max(1.0f, floorf(std::min(width / kGlyphWidth,
 		height / kGlyphHeight)));
+	BRect ink(kGlyphWidth, kGlyphHeight, -1, -1);
+	for (int32 y = 0; y < kGlyphHeight; y++) {
+		for (int32 x = 0; x < kGlyphWidth; x++) {
+			if (glyph[y][x] == 'X')
+				ink = ink | BRect(x, y, x, y);
+		}
+	}
+	for (float candidate = unit; candidate > pixel; candidate--) {
+		const float left = rect.left
+			+ floorf((width - kGlyphWidth * candidate) / 2);
+		const float top = rect.top
+			+ floorf((height - kGlyphHeight * candidate) / 2);
+		const BRect inked(left + ink.left * candidate,
+			top + ink.top * candidate,
+			left + (ink.right + 1) * candidate - 1 + (pressed ? unit : 0),
+			top + (ink.bottom + 1) * candidate - 1 + (pressed ? unit : 0));
+		if (bevel.Contains(inked)) {
+			pixel = candidate;
+			break;
+		}
+	}
 	BPoint origin(
 		rect.left + floorf((width - kGlyphWidth * pixel) / 2),
 		rect.top + floorf((height - kGlyphHeight * pixel) / 2));
 	if (pressed)
-		origin += BPoint(1, 1);
+		origin += BPoint(unit, unit);
 
 	for (int32 y = 0; y < kGlyphHeight; y++) {
 		for (int32 x = 0; x < kGlyphWidth; x++) {
@@ -1108,7 +1155,10 @@ ReactionaryDecorator::_DrawResizeGrip(BRect invalid)
 
 	fDrawingEngine->FillRect(grip, fFrameEdge);
 
-	const int32 size = (int32)std::min(grip.Width(), grip.Height()) + 1;
+	// the ridges' pixels are blocks of the scale's whole pixels
+	const float unit = decorator_unit();
+	const int32 size = (int32)((std::min(grip.Width(), grip.Height()) + 1)
+		/ unit);
 	for (int32 dy = 0; dy < size; dy++) {
 		for (int32 dx = 0; dx < size; dx++) {
 			// distance from the corner along the diagonal
@@ -1118,11 +1168,14 @@ ReactionaryDecorator::_DrawResizeGrip(BRect invalid)
 			const int32 phase = (step - 3) % 4;
 			if (step - 3 >= 12 || phase == 3)
 				continue;
-			const BPoint point(grip.right - dx + 1, grip.bottom - dy + 1);
-			if (!grip.Contains(point))
+			const BRect block = BRect(grip.right - dx * unit + 1,
+				grip.bottom - dy * unit + 1, grip.right - (dx - 1) * unit,
+				grip.bottom - (dy - 1) * unit) & grip;
+			if (!block.IsValid())
 				continue;
 			// counted from the corner out: grey, grey, white, a gap
-			fDrawingEngine->StrokePoint(point, phase == 2 ? fFrameLight : fFrameShadow);
+			fDrawingEngine->FillRect(block,
+				phase == 2 ? fFrameLight : fFrameShadow);
 		}
 	}
 }
