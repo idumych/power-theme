@@ -21,6 +21,7 @@
 #include <MenuItem.h>
 
 #include "MenuMargins.h"
+#include "UIScale.h"
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
@@ -143,26 +144,30 @@ corner_inset(float radius, int32 row)
 
 
 /*!	A rounded rectangle set row by row, so its corners come out as crisp
-	pixel steps like Dano's rather than anti-aliased.
+	pixel steps like Dano's rather than anti-aliased. Each step is \a unit
+	pixels square, and \a radius counts them.
 */
 static void
-fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color)
+fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
+	const float u = unit;
 	view->SetHighColor(color);
-	const int32 rows = (int32)std::min(radius, floorf((rect.Height() + 1) / 2));
+	const int32 rows = (int32)std::min(radius,
+		floorf((rect.Height() + 1) / 2 / u));
 	for (int32 row = 0; row < rows; row++) {
-		const float inset = corner_inset(radius, row);
-		view->FillRect(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		view->FillRect(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float inset = corner_inset(radius, row) * u;
+		view->FillRect(BRect(rect.left + inset, rect.top + row * u,
+			rect.right - inset, rect.top + row * u + u - 1));
+		view->FillRect(BRect(rect.left + inset, rect.bottom - row * u - u + 1,
+			rect.right - inset, rect.bottom - row * u));
 	}
-	if (rect.top + rows <= rect.bottom - rows) {
-		view->FillRect(BRect(rect.left, rect.top + rows, rect.right,
-			rect.bottom - rows));
+	if (rect.top + rows * u <= rect.bottom - rows * u) {
+		view->FillRect(BRect(rect.left, rect.top + rows * u, rect.right,
+			rect.bottom - rows * u));
 	}
 }
 
@@ -261,7 +266,8 @@ GonxControlLook::DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		client_ui_unit());
 }
 
 
@@ -272,7 +278,8 @@ GonxControlLook::DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		client_ui_unit());
 }
 
 
@@ -284,7 +291,8 @@ GonxControlLook::DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		client_ui_unit());
 }
 
 
@@ -318,12 +326,14 @@ GonxControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 		return;
 
 	const BRect face(rect);
-	_DrawFace(view, rect, base, flags, borders, orientation);
+	const float unit = client_ui_unit();
+	_DrawFace(view, rect, base, flags, borders, orientation, 0.65f, true,
+		unit);
 
 	// same split as Haiku's look, so labels stay where they were
 	rect.right -= ComposeSpacing(B_USE_ITEM_SPACING);
 	_DrawIndicator(view, BRect(rect.right + 1, face.top, face.right,
-		face.bottom), face, base, flags, B_DOWN_ARROW);
+		face.bottom), face, base, flags, B_DOWN_ARROW, true, unit);
 }
 
 
@@ -457,10 +467,13 @@ GonxControlLook::_DrawMenuFieldBox(BView* view, BMenuBar* menuBar,
 {
 	// where the item's text ends, and how much room the arrow has: the
 	// difference between the item margins
+	// each of its pixels at 100% a block u pixels square
+	const float u = client_ui_unit();
+
 	float right = bar.right;
 	if (BMenuItem* item = menuBar->ItemAt(0)) {
 		right = std::min(bar.right,
-			bar.left + floorf(item->Frame().right) + 3);
+			bar.left + floorf(item->Frame().right) + 3 * u);
 	}
 	MenuMargins menu(menuBar);
 	float left, top, padRight, bottom;
@@ -471,7 +484,8 @@ GonxControlLook::_DrawMenuFieldBox(BView* view, BMenuBar* menuBar,
 	font_height fontHeight;
 	menuBar->GetFontHeight(&fontHeight);
 	const float height = std::max(
-		ceilf(fontHeight.ascent + fontHeight.descent) + 2, 19.0f);
+		ceilf(fontHeight.ascent + fontHeight.descent) + 2 * u,
+		roundf(19 * client_ui_scale()));
 	const float middle = floorf((bar.top + bar.bottom + 1) / 2);
 	BRect box(bar.left, middle - floorf(height / 2), right - 1,
 		middle - floorf(height / 2) + height - 1);
@@ -479,22 +493,22 @@ GonxControlLook::_DrawMenuFieldBox(BView* view, BMenuBar* menuBar,
 	view->PushState();
 	if ((flags & B_DISABLED) == 0) {
 		view->SetHighColor(shadow_color(background));
-		view->FillRect(box.OffsetByCopy(1, 1));
+		view->FillRect(box.OffsetByCopy(u, u));
 	}
 	view->SetHighColor(button_outline(background, flags & ~B_ACTIVATED));
 	view->FillRect(box);
 	view->PopState();
 
-	BRect face = box.InsetByCopy(1, 1);
+	BRect face = box.InsetByCopy(u, u);
 	const BRect faceRect(face);
 	_DrawFace(view, face, base, flags & ~B_ACTIVATED, B_ALL_BORDERS,
-		B_HORIZONTAL, 0.3f, false);
+		B_HORIZONTAL, 0.3f, false, u);
 
 	if (arrow) {
 		BRect segment(faceRect.left, faceRect.top,
 			faceRect.left + arrowWidth, faceRect.bottom);
 		_DrawIndicator(view, segment, faceRect, base, flags, B_RIGHT_ARROW,
-			false);
+			false, u);
 		face.left = segment.right + 1;
 	}
 	return face;
@@ -520,10 +534,11 @@ GonxControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	// flat, with a hairline where it meets the window
+	// flat, with a hairline where it meets the window, a pixel wide at 100%
 	const rgb_color light = mix(base, kWhite, 0.6f);
 	const rgb_color line = mix(base, kBlack, 0.12f);
-	_DrawFrame(view, rect, light, light, base, line, borders);
+	for (int32 i = 0; i < (int32)client_ui_unit(); i++)
+		_DrawFrame(view, rect, light, light, base, line, borders);
 
 	// menus draw their items in the view's colours afterwards: leave them
 	view->PushState();
@@ -541,8 +556,10 @@ GonxControlLook::DrawMenuBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// a pixel wide at 100%
 	const rgb_color border = mix(base, kBlack, 0.3f);
-	_DrawFrame(view, rect, border, border, border, border, borders);
+	for (int32 i = 0; i < (int32)client_ui_unit(); i++)
+		_DrawFrame(view, rect, border, border, border, border, borders);
 
 	view->PushState();
 	view->SetHighColor(base);
@@ -559,9 +576,11 @@ GonxControlLook::DrawMenuItemBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	// a flat bar in the selection colour with a slightly darker edge
+	// a flat bar in the selection colour with a slightly darker edge, a
+	// pixel wide at 100%
 	const rgb_color edge = mix(base, kBlack, 0.15f);
-	_DrawFrame(view, rect, edge, edge, edge, edge, borders);
+	for (int32 i = 0; i < (int32)client_ui_unit(); i++)
+		_DrawFrame(view, rect, edge, edge, edge, edge, borders);
 
 	// BMenuItem draws its label in the view's high colour right after this,
 	// so it must be left as it was
@@ -597,7 +616,10 @@ GonxControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	}
 	if ((flags & B_DISABLED) != 0)
 		shadow = background;
-	_DrawFrame(view, rect, background, background, shadow, shadow, borders);
+	// each line a pixel wide at 100%
+	const int32 unit = (int32)client_ui_unit();
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, background, background, shadow, shadow, borders);
 
 	// the border itself, a little softer than a button's
 	rgb_color border = mix(border_color(base, flags), base, 0.25f);
@@ -607,7 +629,8 @@ GonxControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 		if ((flags & B_INVALID) != 0)
 			border = ui_color(B_FAILURE_COLOR);
 	}
-	_DrawFrame(view, rect, border, border, border, border, borders);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, border, border, border, border, borders);
 
 	view->SetDrawingMode(oldMode);
 }
@@ -621,14 +644,18 @@ GonxControlLook::DrawCheckBox(BView* view, BRect& rect,
 		return;
 
 	const bool disabled = (flags & B_DISABLED) != 0;
+	// each line a pixel wide at 100%
+	const int32 unit = (int32)client_ui_unit();
 
 	const rgb_color shadow = disabled ? base : shadow_color(base);
-	_DrawFrame(view, rect, base, base, shadow, shadow);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, base, base, shadow, shadow);
 
 	rgb_color border = border_color(base, flags & ~B_ACTIVATED);
 	if (!disabled && (flags & B_FOCUSED) != 0)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
-	_DrawFrame(view, rect, border, border, border, border);
+	for (int32 i = 0; i < unit; i++)
+		_DrawFrame(view, rect, border, border, border, border);
 
 	rgb_color fill = kWhite;
 	if (disabled)
@@ -676,13 +703,15 @@ GonxControlLook::DrawRadioButton(BView* view, BRect& rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 
+	// its ring and shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect circle(rect);
-	circle.right -= 1;
-	circle.bottom -= 1;
+	circle.right -= unit;
+	circle.bottom -= unit;
 
 	if (!disabled) {
 		view->SetHighColor(shadow_color(base));
-		view->FillEllipse(circle.OffsetByCopy(1, 1));
+		view->FillEllipse(circle.OffsetByCopy(unit, unit));
 	}
 
 	rgb_color border = border_color(base, flags & ~B_ACTIVATED);
@@ -691,7 +720,7 @@ GonxControlLook::DrawRadioButton(BView* view, BRect& rect,
 	view->SetHighColor(border);
 	view->FillEllipse(circle);
 
-	circle.InsetBy(1, 1);
+	circle.InsetBy(unit, unit);
 	view->SetHighColor(disabled ? mix(kWhite, base, 0.5f) : kWhite);
 	view->FillEllipse(circle);
 
@@ -704,7 +733,7 @@ GonxControlLook::DrawRadioButton(BView* view, BRect& rect,
 	view->GetFont(&font);
 	const float inset = roundf(font.Size() / 4);
 	view->SetHighColor(disabled ? mix(kMark, base, 0.55f) : kMark);
-	view->FillEllipse(circle.InsetByCopy(inset - 1, inset - 1));
+	view->FillEllipse(circle.InsetByCopy(inset - unit, inset - unit));
 }
 
 
@@ -718,13 +747,16 @@ GonxControlLook::DrawGroupFrame(BView* view, BRect& rect,
 		return;
 	}
 
-	// one grey line with crisp rounded corners, as in Dano
+	// one grey line with crisp rounded corners, as in Dano, each of its
+	// pixels at 100% a block of the scale's whole pixels
+	const float unit = client_ui_unit();
 	view->PushState();
-	fill_rounded(view, rect, kGroupRadius, mix(base, kBlack, 0.3f));
-	fill_rounded(view, rect.InsetByCopy(1, 1), kGroupRadius - 1, base);
+	fill_rounded(view, rect, kGroupRadius, mix(base, kBlack, 0.3f), unit);
+	fill_rounded(view, rect.InsetByCopy(unit, unit), kGroupRadius - 1, base,
+		unit);
 	view->PopState();
 
-	rect.InsetBy(3, 3);
+	rect.InsetBy(3 * unit, 3 * unit);
 }
 
 
@@ -785,36 +817,39 @@ GonxControlLook::DrawScrollBarBackground(BView* view, BRect& rect,
 	const rgb_color softEdge = mix(base, kBlack, 0.08f);
 	const rgb_color shade = mix(track, kBlack, 0.04f);
 
-	// the same edge lines as Haiku's look, so the thumb lands where it did
+	// the same edge lines as Haiku's look, as wide as it draws them at the
+	// scale, so the thumb lands where it did
+	const int32 edgeWidth = client_line_width(0);
+	const int32 shadeWidth = client_line_width(1);
 	if (orientation == B_HORIZONTAL) {
-		if (rect.Width() > 0) {
-			view->SetHighColor(edge);
+		view->SetHighColor(edge);
+		for (int32 i = 0; i < edgeWidth && rect.Width() > 0; i++) {
 			view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
 			rect.left++;
 		}
-		if (rect.Width() >= 0) {
-			view->SetHighColor(softEdge);
+		view->SetHighColor(softEdge);
+		for (int32 i = 0; i < edgeWidth && rect.Width() >= 0; i++) {
 			view->StrokeLine(rect.RightTop(), rect.RightBottom());
 			rect.right--;
 		}
-		if (rect.Width() >= 0) {
-			view->SetHighColor(shade);
+		view->SetHighColor(shade);
+		for (int32 i = 0; i < shadeWidth && rect.Width() >= 0; i++) {
 			view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
 			rect.left++;
 		}
 	} else {
-		if (rect.Height() > 0) {
-			view->SetHighColor(edge);
+		view->SetHighColor(edge);
+		for (int32 i = 0; i < edgeWidth && rect.Height() > 0; i++) {
 			view->StrokeLine(rect.LeftTop(), rect.RightTop());
 			rect.top++;
 		}
-		if (rect.Height() >= 0) {
-			view->SetHighColor(softEdge);
+		view->SetHighColor(softEdge);
+		for (int32 i = 0; i < edgeWidth && rect.Height() >= 0; i++) {
 			view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
 			rect.bottom--;
 		}
-		if (rect.Height() >= 0) {
-			view->SetHighColor(shade);
+		view->SetHighColor(shade);
+		for (int32 i = 0; i < shadeWidth && rect.Height() >= 0; i++) {
 			view->StrokeLine(rect.LeftTop(), rect.RightTop());
 			rect.top++;
 		}
@@ -846,38 +881,51 @@ GonxControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	view->SetHighColor(track);
 	view->FillRect(rect);
 
-	// a pill, rounded across the bar
+	// a pill, rounded across the bar; each pixel of the 100% drawing a
+	// block of the scale's whole pixels
+	const float u = client_ui_unit();
 	BRect pill(rect);
-	pill.InsetBy(1, 1);
+	pill.InsetBy(u, u);
 	if (!pill.IsValid() || disabled) {
 		view->PopState();
 		return;
 	}
-	const float radius = floorf((orientation == B_HORIZONTAL
-		? pill.Height() : pill.Width()) / 2);
+	// in blocks
+	const float radius = floorf(((orientation == B_HORIZONTAL
+		? pill.Height() : pill.Width()) + 1) / u / 2 - 0.5f);
 
-	fill_rounded(view, pill, radius, mix(base, kBlack, 0.45f));
-	fill_rounded(view, pill.InsetByCopy(1, 1), radius - 1,
-		mix(base, kWhite, 0.6f));
+	fill_rounded(view, pill, radius, mix(base, kBlack, 0.45f), u);
+	fill_rounded(view, pill.InsetByCopy(u, u), radius - 1,
+		mix(base, kWhite, 0.6f), u);
 
 	if (knobStyle != B_KNOB_NONE) {
 		// three short grip lines in the middle
 		view->SetHighColor(mix(kBorder, kWhite, 0.25f));
-		const BPoint center((pill.left + pill.right) / 2,
-			(pill.top + pill.bottom) / 2);
+		const BPoint center((pill.left + pill.right + 1 - u) / 2,
+			(pill.top + pill.bottom + 1 - u) / 2);
 		const float length = (orientation == B_HORIZONTAL
 			? pill.Height() : pill.Width()) / 4;
 		if ((orientation == B_HORIZONTAL ? pill.Width() : pill.Height())
-				> 6 * radius) {
+				> 6 * radius * u) {
 			for (int32 i = -1; i <= 1; i++) {
 				if (orientation == B_HORIZONTAL) {
-					const float x = floorf(center.x + i * 3);
-					view->StrokeLine(BPoint(x, center.y - length),
-						BPoint(x, center.y + length));
+					const float x = floorf(center.x + i * 3 * u);
+					if (u == 1) {
+						view->StrokeLine(BPoint(x, center.y - length),
+							BPoint(x, center.y + length));
+					} else {
+						view->FillRect(BRect(x, floorf(center.y - length),
+							x + u - 1, floorf(center.y + length) + u - 1));
+					}
 				} else {
-					const float y = floorf(center.y + i * 3);
-					view->StrokeLine(BPoint(center.x - length, y),
-						BPoint(center.x + length, y));
+					const float y = floorf(center.y + i * 3 * u);
+					if (u == 1) {
+						view->StrokeLine(BPoint(center.x - length, y),
+							BPoint(center.x + length, y));
+					} else {
+						view->FillRect(BRect(floorf(center.x - length), y,
+							floorf(center.x + length) + u - 1, y + u - 1));
+					}
 				}
 			}
 		}
@@ -942,7 +990,9 @@ GonxControlLook::DrawSliderBar(BView* view, BRect rect,
 	if ((flags & B_DISABLED) != 0)
 		fillColor = mix(fillColor, base, 0.5f);
 
-	// a pill-shaped groove with tick lines, as in the concept's nPlayer
+	// a pill-shaped groove with tick lines, as in the concept's nPlayer;
+	// its lines a pixel wide at 100%, the ticks six pixels apart
+	const float u = client_ui_unit();
 	const float radius = floorf((orientation == B_HORIZONTAL
 		? rect.Height() : rect.Width()) / 2);
 	view->SetHighColor(fillColor);
@@ -950,21 +1000,22 @@ GonxControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	view->SetHighColor(mix(fillColor, kBlack, 0.12f));
 	if (orientation == B_HORIZONTAL) {
-		for (float x = rect.left + radius + 2; x < rect.right - radius - 1;
-				x += 6) {
-			view->StrokeLine(BPoint(floorf(x), rect.top + 2),
-				BPoint(floorf(x), rect.bottom - 2));
+		for (float x = rect.left + radius + 2 * u;
+				x < rect.right - radius - u; x += 6 * u) {
+			view->FillRect(BRect(floorf(x), rect.top + 2 * u,
+				floorf(x) + u - 1, rect.bottom - 2 * u));
 		}
 	} else {
-		for (float y = rect.top + radius + 2; y < rect.bottom - radius - 1;
-				y += 6) {
-			view->StrokeLine(BPoint(rect.left + 2, floorf(y)),
-				BPoint(rect.right - 2, floorf(y)));
+		for (float y = rect.top + radius + 2 * u;
+				y < rect.bottom - radius - u; y += 6 * u) {
+			view->FillRect(BRect(rect.left + 2 * u, floorf(y),
+				rect.right - 2 * u, floorf(y) + u - 1));
 		}
 	}
 
 	view->SetHighColor(border_color(base, flags & ~B_ACTIVATED));
-	view->StrokeRoundRect(rect, radius, radius);
+	for (int32 i = 0; i < (int32)u; i++)
+		view->StrokeRoundRect(rect.InsetByCopy(i, i), radius - i, radius - i);
 
 	view->PopState();
 }
@@ -980,16 +1031,18 @@ GonxControlLook::DrawSliderThumb(BView* view, BRect& rect,
 
 	view->PushState();
 
+	// its outline and shadow a pixel wide at 100%
+	const float u = client_ui_unit();
 	BRect knob(rect);
-	knob.right -= 1;
-	knob.bottom -= 1;
+	knob.right -= u;
+	knob.bottom -= u;
 	const float radius = floorf(std::min(knob.Width(), knob.Height()) / 2);
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	if (!disabled) {
 		view->SetDrawingMode(B_OP_ALPHA);
 		view->SetHighColor((rgb_color){ 0, 0, 0, 50 });
-		view->FillRoundRect(knob.OffsetByCopy(1, 1), radius, radius);
+		view->FillRoundRect(knob.OffsetByCopy(u, u), radius, radius);
 		view->SetDrawingMode(B_OP_COPY);
 	}
 
@@ -1004,11 +1057,12 @@ GonxControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	if (!disabled && (flags & B_FOCUSED) != 0)
 		border = ui_color(B_KEYBOARD_NAVIGATION_COLOR);
 	view->SetHighColor(border);
-	view->StrokeRoundRect(knob, radius, radius);
+	for (int32 i = 0; i < (int32)u; i++)
+		view->StrokeRoundRect(knob.InsetByCopy(i, i), radius - i, radius - i);
 
 	view->PopState();
 
-	rect = knob.InsetByCopy(2, 2);
+	rect = knob.InsetByCopy(2 * u, 2 * u);
 }
 
 
@@ -1065,6 +1119,30 @@ GonxControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 //	#pragma mark - tabs
 
 
+/*!	The line along \a rect's side that faces a tab view's content, \a unit
+	pixels wide.
+*/
+static BRect
+content_edge(const BRect& rect, uint32 side, float unit)
+{
+	switch (side) {
+		default:
+		case BTabView::kTopSide:
+			return BRect(rect.left, rect.bottom - unit + 1, rect.right,
+				rect.bottom);
+		case BTabView::kBottomSide:
+			return BRect(rect.left, rect.top, rect.right,
+				rect.top + unit - 1);
+		case BTabView::kLeftSide:
+			return BRect(rect.right - unit + 1, rect.top, rect.right,
+				rect.bottom);
+		case BTabView::kRightSide:
+			return BRect(rect.left, rect.top, rect.left + unit - 1,
+				rect.bottom);
+	}
+}
+
+
 void
 GonxControlLook::DrawTabFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
@@ -1081,21 +1159,7 @@ GonxControlLook::DrawTabFrame(BView* view, BRect& rect,
 		return;
 
 	view->SetHighColor(mix(kBorder, base, 0.25f));
-	switch (side) {
-		default:
-		case BTabView::kTopSide:
-			view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
-			break;
-		case BTabView::kBottomSide:
-			view->StrokeLine(rect.LeftTop(), rect.RightTop());
-			break;
-		case BTabView::kLeftSide:
-			view->StrokeLine(rect.RightTop(), rect.RightBottom());
-			break;
-		case BTabView::kRightSide:
-			view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
-			break;
-	}
+	view->FillRect(content_edge(rect, side, client_ui_unit()));
 }
 
 
@@ -1138,11 +1202,15 @@ GonxControlLook::_DrawGonxButtonFrame(BView* view, BRect& rect,
 	if (!rect.IsValid())
 		return;
 
+	// each pixel of the 100% drawing a block unit pixels square
+	const float unit = client_ui_unit();
+
 	if (is_flat(flags)) {
-		_DrawFrame(view, rect, background, background, background,
-			background, borders);
-		_DrawFrame(view, rect, background, background, background,
-			background, borders);
+		// the room the outline and the row round it take
+		for (int32 i = 0; i < 2 * (int32)unit; i++) {
+			_DrawFrame(view, rect, background, background, background,
+				background, borders);
+		}
 		return;
 	}
 
@@ -1173,27 +1241,33 @@ GonxControlLook::_DrawGonxButtonFrame(BView* view, BRect& rect,
 
 	// the shape sits one pixel in from the top left; the shadow is the same
 	// shape one pixel down and right
-	BRect shape(rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1);
-	shape = extend_past_open_sides(shape, borders, kButtonRadius + 4);
-	if (!disabled)
-		fill_rounded(view, shape.OffsetByCopy(1, 1), radius, shadow);
-	fill_rounded(view, shape, radius, outline);
+	BRect shape(rect.left + unit, rect.top + unit, rect.right - unit,
+		rect.bottom - unit);
+	shape = extend_past_open_sides(shape, borders, (kButtonRadius + 4) * unit);
+	if (!disabled) {
+		fill_rounded(view, shape.OffsetByCopy(unit, unit), radius, shadow,
+			unit);
+	}
+	fill_rounded(view, shape, radius, outline, unit);
 
 	if (isDefault) {
 		const rgb_color face = face_color(base, flags, 0.65f);
-		fill_rounded(view, shape.InsetByCopy(2, 2),
-			std::max(0.0f, radius - 2), face);
+		fill_rounded(view, shape.InsetByCopy(2 * unit, 2 * unit),
+			std::max(0.0f, radius - 2), face, unit);
 
 		// it shades to light blue along the inside of its bottom edge, as
 		// the concept's "Search" button does
 		if (!disabled && (flags & B_ACTIVATED) == 0) {
 			view->SetHighColor(mix(face, kDefaultLight, 0.75f));
-			view->FillRect(BRect(shape.left + 3, shape.bottom - 2,
-				shape.right - 3, shape.bottom - 2));
+			view->FillRect(BRect(shape.left + 3 * unit,
+				shape.bottom - 3 * unit + 1, shape.right - 3 * unit,
+				shape.bottom - 2 * unit));
 		}
-		inset_by_borders(rect, 5, borders);
+		// what it grows by, 3 at 100%, past a normal button's two
+		inset_by_borders(rect, 2 * unit + client_default_button_growth(),
+			borders);
 	} else
-		inset_by_borders(rect, 2, borders);
+		inset_by_borders(rect, 2 * unit, borders);
 
 	view->PopState();
 }
@@ -1220,16 +1294,24 @@ GonxControlLook::_FitButtonHeight(BView* view, BRect& rect, uint32 flags,
 	const float textHeight = ceilf(fontHeight.ascent + fontHeight.descent);
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
 
+	// Gonx's sizes at the user interface scale; the rows round it are as
+	// many pixels as one at 100% (see _DrawGonxButtonFrame())
+	const float scale = client_ui_scale();
+	const float rows = client_ui_unit();
+
 	// what BButton::_ValidatePreferredSize() would pick, give or take
 	const float automatic = std::max(ceilf(textHeight * 1.8f),
-		textHeight + (isDefault ? 18 : 12));
+		textHeight + roundf(12 * scale)
+			+ (isDefault ? 2 * client_default_button_growth() : 0));
 	// outline box, plus the background row above and the shadow row below
 	// at least the concept's 20 pixels, outline included
-	const float wanted = std::max(textHeight + 3, 20.0f)
-		+ (isDefault ? 2 : 0) + 2;
+	const float wanted = std::max(textHeight + roundf(3 * scale),
+		roundf(20 * scale)) + (isDefault ? 2 * rows : 0) + 2 * rows;
 
+	// BButton's own height is a pixel more than that at 100%, and as many
+	// pixels as that pixel scaled at the scale
 	const float height = rect.Height() + 1;
-	if (height <= wanted || height > automatic + 1)
+	if (height <= wanted || height > automatic + std::max(1.0f, roundf(scale)))
 		return;
 
 	const float extra = height - wanted;
@@ -1245,7 +1327,7 @@ GonxControlLook::_FitButtonHeight(BView* view, BRect& rect, uint32 flags,
 void
 GonxControlLook::_DrawFace(BView* view, BRect& rect, const rgb_color& base,
 	uint32 flags, uint32 borders, orientation orientation, float lightness,
-	bool rounded)
+	bool rounded, float unit)
 {
 	if (!rect.IsValid())
 		return;
@@ -1267,8 +1349,10 @@ GonxControlLook::_DrawFace(BView* view, BRect& rect, const rgb_color& base,
 	view->SetHighColor(ring);
 	view->FillRect(rect);
 
+	// the ring \a unit pixels wide
+	const float u = unit;
 	BRect inner(rect);
-	inset_by_borders(inner, 1, borders);
+	inset_by_borders(inner, u, borders);
 	if (!inner.IsValid()) {
 		rect = inner;
 		return;
@@ -1278,25 +1362,29 @@ GonxControlLook::_DrawFace(BView* view, BRect& rect, const rgb_color& base,
 
 	// the two-pixel outline's inside corners are rounded too: give the
 	// corner pixel back to the outline where the corner really is rounded
-	if (rounded && !isDefault && inner.Height() >= 2 && inner.Width() >= 2) {
+	if (rounded && !isDefault && inner.Height() >= 2 * u
+		&& inner.Width() >= 2 * u) {
 		const bool left = (borders & B_LEFT_BORDER) != 0;
 		const bool top = (borders & B_TOP_BORDER) != 0;
 		const bool right = (borders & B_RIGHT_BORDER) != 0;
 		const bool bottom = (borders & B_BOTTOM_BORDER) != 0;
+		const PixelGrid g(inner, u);
 		view->SetHighColor(ring);
-		if (left && top)
-			view->FillRect(BRect(inner.left, inner.top, inner.left, inner.top));
+		if (left && top) {
+			view->FillRect(BRect(g.Left(0), g.Top(0), g.LeftEnd(0),
+				g.TopEnd(0)));
+		}
 		if (right && top) {
-			view->FillRect(BRect(inner.right, inner.top, inner.right,
-				inner.top));
+			view->FillRect(BRect(g.RightStart(0), g.Top(0), g.Right(0),
+				g.TopEnd(0)));
 		}
 		if (left && bottom) {
-			view->FillRect(BRect(inner.left, inner.bottom, inner.left,
-				inner.bottom));
+			view->FillRect(BRect(g.Left(0), g.BottomStart(0), g.LeftEnd(0),
+				g.Bottom(0)));
 		}
 		if (right && bottom) {
-			view->FillRect(BRect(inner.right, inner.bottom, inner.right,
-				inner.bottom));
+			view->FillRect(BRect(g.RightStart(0), g.BottomStart(0),
+				g.Right(0), g.Bottom(0)));
 		}
 	}
 
@@ -1312,7 +1400,8 @@ GonxControlLook::_DrawFace(BView* view, BRect& rect, const rgb_color& base,
 */
 void
 GonxControlLook::_DrawIndicator(BView* view, BRect box, const BRect& face,
-	const rgb_color& base, uint32 flags, uint32 direction, bool rounded)
+	const rgb_color& base, uint32 flags, uint32 direction, bool rounded,
+	float unit)
 {
 	static const rgb_color kSegment = { 213, 213, 203, 255 };
 	static const rgb_color kDivider = { 155, 155, 143, 255 };
@@ -1324,8 +1413,10 @@ GonxControlLook::_DrawIndicator(BView* view, BRect box, const BRect& face,
 	const rgb_color divider = disabled ? mix(kDivider, base, 0.5f) : kDivider;
 	const bool onLeft = box.left <= face.left;
 
-	// stay inside the outline's second pixel, which runs round the face
-	const BRect inner = face.InsetByCopy(1, 1);
+	// stay inside the outline's second pixel, which runs round the face;
+	// its pixels \a unit pixels square
+	const float u = unit;
+	const BRect inner = face.InsetByCopy(u, u);
 	box = box & inner;
 	if (!box.IsValid())
 		return;
@@ -1337,21 +1428,23 @@ GonxControlLook::_DrawIndicator(BView* view, BRect box, const BRect& face,
 
 	// the inner corners next to the outline stay the outline's
 	view->SetHighColor(button_outline(base, flags));
-	const float corner = onLeft ? inner.left : inner.right;
-	if (rounded && box.left <= corner && corner <= box.right) {
-		view->FillRect(BRect(corner, inner.top, corner, inner.top));
-		view->FillRect(BRect(corner, inner.bottom, corner, inner.bottom));
+	const float corner = onLeft ? inner.left : inner.right - u + 1;
+	if (rounded && box.left <= corner && corner + u - 1 <= box.right) {
+		view->FillRect(BRect(corner, inner.top, corner + u - 1,
+			inner.top + u - 1));
+		view->FillRect(BRect(corner, inner.bottom - u + 1, corner + u - 1,
+			inner.bottom));
 	}
 
 	view->SetHighColor(divider);
-	const float x = onLeft ? box.right : box.left;
-	view->FillRect(BRect(x, box.top, x, box.bottom));
+	const float x = onLeft ? box.right - u + 1 : box.left;
+	view->FillRect(BRect(x, box.top, x + u - 1, box.bottom));
 
 	BRect arrow(box);
 	if (onLeft)
-		arrow.right--;
+		arrow.right -= u;
 	else
-		arrow.left++;
+		arrow.left += u;
 	_DrawTriangle(view, arrow, direction,
 		disabled ? mix(kArrowOutline, base, 0.5f) : kArrowOutline,
 		disabled ? mix(kArrowFill, base, 0.5f) : kArrowFill);
@@ -1372,10 +1465,15 @@ GonxControlLook::_DrawTriangle(BView* view, BRect rect, uint32 direction,
 	// The base runs across the arrow's direction and follows that extent;
 	// the point gets about 0.65 of the base's length (the concept's
 	// triangles are tall and narrow), limited by the other extent.
+	// It is drawn at its 100% size for the rect, each pixel a block of the
+	// scale's whole pixels.
+	const int32 u = (int32)client_ui_unit();
 	const bool horizontal = direction == B_LEFT_ARROW
 		|| direction == B_RIGHT_ARROW;
-	const float across = (horizontal ? rect.Height() : rect.Width()) + 1;
-	const float along = (horizontal ? rect.Width() : rect.Height()) + 1;
+	const float across = floorf(((horizontal ? rect.Height() : rect.Width())
+		+ 1) / u);
+	const float along = floorf(((horizontal ? rect.Width() : rect.Height())
+		+ 1) / u);
 
 	int32 length = (int32)std::min(across * 0.6f, along * 1.6f);
 	if (length % 2 == 0)
@@ -1385,11 +1483,11 @@ GonxControlLook::_DrawTriangle(BView* view, BRect rect, uint32 direction,
 		std::min(roundf(length * 0.65f), along - 2));
 
 	const int32 originAcross = (int32)floorf((horizontal
-		? (rect.top + rect.bottom) : (rect.left + rect.right)) / 2)
-		- length / 2;
+		? (rect.top + rect.bottom + 1 - u)
+		: (rect.left + rect.right + 1 - u)) / 2) - length / 2 * u;
 	const int32 originAlong = (int32)floorf((horizontal
-		? (rect.left + rect.right) : (rect.top + rect.bottom)) / 2)
-		- depth / 2;
+		? (rect.left + rect.right + 1 - u)
+		: (rect.top + rect.bottom + 1 - u)) / 2) - depth / 2 * u;
 
 	// extent of each column across the base, from base to tip
 	int32 extent[length];
@@ -1410,28 +1508,28 @@ GonxControlLook::_DrawTriangle(BView* view, BRect rect, uint32 direction,
 
 			// j runs from the base towards the point
 			int32 x, y;
-			const int32 a = originAcross + k;
+			const int32 a = originAcross + k * u;
 			switch (direction) {
 				case B_RIGHT_ARROW:
-					x = originAlong + j;
+					x = originAlong + j * u;
 					y = a;
 					break;
 				case B_LEFT_ARROW:
-					x = originAlong + depth - 1 - j;
+					x = originAlong + (depth - 1 - j) * u;
 					y = a;
 					break;
 				case B_UP_ARROW:
 					x = a;
-					y = originAlong + depth - 1 - j;
+					y = originAlong + (depth - 1 - j) * u;
 					break;
 				case B_DOWN_ARROW:
 				default:
 					x = a;
-					y = originAlong + j;
+					y = originAlong + j * u;
 					break;
 			}
 			view->SetHighColor(edge ? outline : fill);
-			view->FillRect(BRect(x, y, x, y));
+			view->FillRect(BRect(x, y, x + u - 1, y + u - 1));
 		}
 	}
 
@@ -1455,25 +1553,28 @@ GonxControlLook::_DrawTab(BView* view, BRect& rect, const rgb_color& base,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// its pixels at 100% blocks u pixels square
+	const float u = client_ui_unit();
+
 	BRect shape(rect);
 	if (!active) {
 		BRect strip(rect);
 		switch (side) {
 			default:
 			case BTabView::kTopSide:
-				shape.top += 4;
+				shape.top += 4 * u;
 				strip.bottom = shape.top - 1;
 				break;
 			case BTabView::kBottomSide:
-				shape.bottom -= 4;
+				shape.bottom -= 4 * u;
 				strip.top = shape.bottom + 1;
 				break;
 			case BTabView::kLeftSide:
-				shape.left += 4;
+				shape.left += 4 * u;
 				strip.right = shape.left - 1;
 				break;
 			case BTabView::kRightSide:
-				shape.right -= 4;
+				shape.right -= 4 * u;
 				strip.left = shape.right + 1;
 				break;
 		}
@@ -1483,8 +1584,9 @@ GonxControlLook::_DrawTab(BView* view, BRect& rect, const rgb_color& base,
 
 	// Extend the shape past the content side, so only the outer corners
 	// come out rounded and the active tab runs into the content unbroken.
+	const float radius = kTabRadius * u;
 	BRect outline(shape);
-	const float reach = kTabRadius + 2;
+	const float reach = radius + 2 * u;
 	switch (side) {
 		default:
 		case BTabView::kTopSide:
@@ -1514,9 +1616,9 @@ GonxControlLook::_DrawTab(BView* view, BRect& rect, const rgb_color& base,
 
 	view->ClipToRect(shape);
 	view->SetHighColor(border);
-	view->FillRoundRect(outline, kTabRadius, kTabRadius);
+	view->FillRoundRect(outline, radius, radius);
 
-	BRect inner = outline.InsetByCopy(1, 1);
+	BRect inner = outline.InsetByCopy(u, u);
 	BGradientLinear gradient;
 	gradient.AddColor(top, 0);
 	gradient.AddColor(bottom, 255);
@@ -1524,34 +1626,20 @@ GonxControlLook::_DrawTab(BView* view, BRect& rect, const rgb_color& base,
 		|| side == BTabView::kRightSide;
 	gradient.SetStart(shape.LeftTop());
 	gradient.SetEnd(vertical ? shape.RightTop() : shape.LeftBottom());
-	view->FillRoundRect(inner, kTabRadius - 1, kTabRadius - 1, gradient);
+	view->FillRoundRect(inner, radius - u, radius - u, gradient);
 
 	if (!active) {
 		// inactive tabs sit behind the content's edge line
 		view->SetHighColor(mix(kBorder, base, 0.25f));
-		switch (side) {
-			default:
-			case BTabView::kTopSide:
-				view->StrokeLine(shape.LeftBottom(), shape.RightBottom());
-				break;
-			case BTabView::kBottomSide:
-				view->StrokeLine(shape.LeftTop(), shape.RightTop());
-				break;
-			case BTabView::kLeftSide:
-				view->StrokeLine(shape.RightTop(), shape.RightBottom());
-				break;
-			case BTabView::kRightSide:
-				view->StrokeLine(shape.LeftTop(), shape.LeftBottom());
-				break;
-		}
+		view->FillRect(content_edge(shape, side, u));
 	}
 
 	view->PopState();
 
 	// leave the label the same room Haiku's look does
 	rect = shape;
-	const float outer = active ? 3 : 2;
-	const float content = active ? 1 : 2;
+	const float outer = (active ? 3 : 2) * u;
+	const float content = (active ? 1 : 2) * u;
 	switch (side) {
 		default:
 		case BTabView::kTopSide:

@@ -24,6 +24,8 @@
 #include <Region.h>
 #include <View.h>
 
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -33,6 +35,471 @@ static const float kHoverTintFactor = 0.55;
 static const float kRadius = 3.0f;
 
 static const float kButtonPopUpIndicatorWidth = 11;
+
+
+// The look at the user interface scale, as Renku's own look draws it.
+
+
+//!	A length of the look at 100%, a radius for example, at the scale.
+static float
+scaled(float value)
+{
+	const float scale = client_ui_scale();
+	if (scale <= 1.0f)
+		return value;
+	return roundf(value * scale);
+}
+
+
+/*!	Draws the frame lines of _DrawFrame(), each \a width pixels wide, and
+	insets \a rect by them. Each pixel at 100% becomes a block \a width
+	pixels square, the corners included.
+*/
+static void
+draw_frame(BView* view, BRect& rect, const rgb_color& left,
+	const rgb_color& top, const rgb_color& right, const rgb_color& bottom,
+	uint32 borders, int32 width)
+{
+	view->BeginLineArray(4 * width);
+
+	if ((borders & BControlLook::B_LEFT_BORDER) != 0) {
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.left, rect.bottom),
+				BPoint(rect.left, rect.top), left);
+			rect.left++;
+		}
+	}
+	if ((borders & BControlLook::B_TOP_BORDER) != 0) {
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.left, rect.top),
+				BPoint(rect.right, rect.top), top);
+			rect.top++;
+		}
+	}
+	if ((borders & BControlLook::B_RIGHT_BORDER) != 0) {
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.right, rect.top),
+				BPoint(rect.right, rect.bottom), right);
+			rect.right--;
+		}
+	}
+	if ((borders & BControlLook::B_BOTTOM_BORDER) != 0) {
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.left, rect.bottom),
+				BPoint(rect.right, rect.bottom), bottom);
+			rect.bottom--;
+		}
+	}
+
+	view->EndLineArray();
+}
+
+
+/*!	As above, with the right top and left bottom corners in colors of their
+	own, as _DrawFrame() with six colors draws them.
+*/
+static void
+draw_frame(BView* view, BRect& rect, const rgb_color& left,
+	const rgb_color& top, const rgb_color& right, const rgb_color& bottom,
+	const rgb_color& rightTop, const rgb_color& leftBottom, uint32 borders,
+	int32 width)
+{
+	view->BeginLineArray(6 * width);
+
+	if ((borders & BControlLook::B_TOP_BORDER) != 0) {
+		const float cornerLeft = rect.right - width + 1;
+		for (int32 i = 0; i < width; i++) {
+			if ((borders & BControlLook::B_RIGHT_BORDER) != 0) {
+				view->AddLine(BPoint(rect.left, rect.top),
+					BPoint(cornerLeft - 1, rect.top), top);
+				view->AddLine(BPoint(cornerLeft, rect.top),
+					BPoint(rect.right, rect.top), rightTop);
+			} else {
+				view->AddLine(BPoint(rect.left, rect.top),
+					BPoint(rect.right, rect.top), top);
+			}
+			rect.top++;
+		}
+	}
+
+	if ((borders & BControlLook::B_LEFT_BORDER) != 0) {
+		const float cornerTop = rect.bottom - width + 1;
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.left, rect.top),
+				BPoint(rect.left, cornerTop - 1), left);
+			view->AddLine(BPoint(rect.left, cornerTop),
+				BPoint(rect.left, rect.bottom), leftBottom);
+			rect.left++;
+		}
+	}
+
+	if ((borders & BControlLook::B_BOTTOM_BORDER) != 0) {
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.left, rect.bottom),
+				BPoint(rect.right, rect.bottom), bottom);
+			rect.bottom--;
+		}
+	}
+
+	if ((borders & BControlLook::B_RIGHT_BORDER) != 0) {
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(rect.right, rect.bottom),
+				BPoint(rect.right, rect.top), right);
+			rect.right--;
+		}
+	}
+
+	view->EndLineArray();
+}
+
+
+// The rounded corners of frames and button backgrounds, with rings of a given
+// width.
+
+
+static void
+draw_round_corner_frame_left_top(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& background,
+	const rgb_color& edgeColor, const rgb_color& frameColor, int32 edgeWidth,
+	int32 frameWidth)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	// background
+	view->SetHighColor(background);
+	view->FillRect(cornerRect);
+
+	// outer edge
+	BRect ellipseRect(cornerRect);
+	ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
+	ellipseRect.bottom = ellipseRect.top + ellipseRect.Height() * 2;
+
+	view->SetHighColor(edgeColor);
+	view->FillEllipse(ellipseRect);
+
+	// frame
+	ellipseRect.InsetBy(edgeWidth, edgeWidth);
+	cornerRect.left += edgeWidth;
+	cornerRect.top += edgeWidth;
+	view->SetHighColor(frameColor);
+	view->FillEllipse(ellipseRect);
+
+	// prepare for bevel
+	cornerRect.left += frameWidth;
+	cornerRect.top += frameWidth;
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_background_left_top(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& bevelColor,
+	const BGradientLinear& fillGradient, int32 width)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	BRect ellipseRect(cornerRect);
+	ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
+	ellipseRect.bottom = ellipseRect.top + ellipseRect.Height() * 2;
+
+	// bevel
+	view->SetHighColor(bevelColor);
+	view->FillEllipse(ellipseRect);
+
+	// gradient
+	ellipseRect.InsetBy(width, width);
+	view->FillEllipse(ellipseRect, fillGradient);
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_frame_right_top(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& background,
+	const rgb_color& edgeTopColor, const rgb_color& edgeRightColor,
+	const rgb_color& frameTopColor, const rgb_color& frameRightColor,
+	int32 edgeWidth, int32 frameWidth)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	// background
+	view->SetHighColor(background);
+	view->FillRect(cornerRect);
+
+	// outer edge
+	BRect ellipseRect(cornerRect);
+	ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
+	ellipseRect.bottom = ellipseRect.top + ellipseRect.Height() * 2;
+
+	BGradientLinear gradient;
+	gradient.AddColor(edgeTopColor, 0);
+	gradient.AddColor(edgeRightColor, 255);
+	gradient.SetStart(cornerRect.LeftTop());
+	gradient.SetEnd(cornerRect.RightBottom());
+	view->FillEllipse(ellipseRect, gradient);
+
+	// frame
+	ellipseRect.InsetBy(edgeWidth, edgeWidth);
+	cornerRect.right -= edgeWidth;
+	cornerRect.top += edgeWidth;
+	if (frameTopColor == frameRightColor) {
+		view->SetHighColor(frameTopColor);
+		view->FillEllipse(ellipseRect);
+	} else {
+		gradient.SetColor(0, frameTopColor);
+		gradient.SetColor(1, frameRightColor);
+		gradient.SetStart(cornerRect.LeftTop());
+		gradient.SetEnd(cornerRect.RightBottom());
+		view->FillEllipse(ellipseRect, gradient);
+	}
+
+	// prepare for bevel
+	cornerRect.right -= frameWidth;
+	cornerRect.top += frameWidth;
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_background_right_top(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& bevelTopColor,
+	const rgb_color& bevelRightColor, const BGradientLinear& fillGradient,
+	int32 width)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	BRect ellipseRect(cornerRect);
+	ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
+	ellipseRect.bottom = ellipseRect.top + ellipseRect.Height() * 2;
+
+	// bevel
+	BGradientLinear gradient;
+	gradient.AddColor(bevelTopColor, 0);
+	gradient.AddColor(bevelRightColor, 255);
+	gradient.SetStart(cornerRect.LeftTop());
+	gradient.SetEnd(cornerRect.RightBottom());
+	view->FillEllipse(ellipseRect, gradient);
+
+	// gradient
+	ellipseRect.InsetBy(width, width);
+	view->FillEllipse(ellipseRect, fillGradient);
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_frame_left_bottom(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& background,
+	const rgb_color& edgeLeftColor, const rgb_color& edgeBottomColor,
+	const rgb_color& frameLeftColor, const rgb_color& frameBottomColor,
+	int32 edgeWidth, int32 frameWidth)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	// background
+	view->SetHighColor(background);
+	view->FillRect(cornerRect);
+
+	// outer edge
+	BRect ellipseRect(cornerRect);
+	ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
+	ellipseRect.top = ellipseRect.bottom - ellipseRect.Height() * 2;
+
+	BGradientLinear gradient;
+	gradient.AddColor(edgeLeftColor, 0);
+	gradient.AddColor(edgeBottomColor, 255);
+	gradient.SetStart(cornerRect.LeftTop());
+	gradient.SetEnd(cornerRect.RightBottom());
+	view->FillEllipse(ellipseRect, gradient);
+
+	// frame
+	ellipseRect.InsetBy(edgeWidth, edgeWidth);
+	cornerRect.left += edgeWidth;
+	cornerRect.bottom -= edgeWidth;
+	if (frameLeftColor == frameBottomColor) {
+		view->SetHighColor(frameLeftColor);
+		view->FillEllipse(ellipseRect);
+	} else {
+		gradient.SetColor(0, frameLeftColor);
+		gradient.SetColor(1, frameBottomColor);
+		gradient.SetStart(cornerRect.LeftTop());
+		gradient.SetEnd(cornerRect.RightBottom());
+		view->FillEllipse(ellipseRect, gradient);
+	}
+
+	// prepare for bevel
+	cornerRect.left += frameWidth;
+	cornerRect.bottom -= frameWidth;
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_background_left_bottom(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& bevelLeftColor,
+	const rgb_color& bevelBottomColor, const BGradientLinear& fillGradient,
+	int32 width)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	BRect ellipseRect(cornerRect);
+	ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
+	ellipseRect.top = ellipseRect.bottom - ellipseRect.Height() * 2;
+
+	// bevel
+	BGradientLinear gradient;
+	gradient.AddColor(bevelLeftColor, 0);
+	gradient.AddColor(bevelBottomColor, 255);
+	gradient.SetStart(cornerRect.LeftTop());
+	gradient.SetEnd(cornerRect.RightBottom());
+	view->FillEllipse(ellipseRect, gradient);
+
+	// gradient
+	ellipseRect.InsetBy(width, width);
+	view->FillEllipse(ellipseRect, fillGradient);
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_frame_right_bottom(BView* view, BRect& cornerRect,
+	const BRect& updateRect, const rgb_color& background,
+	const rgb_color& edgeColor, const rgb_color& frameColor, int32 edgeWidth,
+	int32 frameWidth)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	// background
+	view->SetHighColor(background);
+	view->FillRect(cornerRect);
+
+	// outer edge
+	BRect ellipseRect(cornerRect);
+	ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
+	ellipseRect.top = ellipseRect.bottom - ellipseRect.Height() * 2;
+
+	view->SetHighColor(edgeColor);
+	view->FillEllipse(ellipseRect);
+
+	// frame
+	ellipseRect.InsetBy(edgeWidth, edgeWidth);
+	cornerRect.right -= edgeWidth;
+	cornerRect.bottom -= edgeWidth;
+	view->SetHighColor(frameColor);
+	view->FillEllipse(ellipseRect);
+
+	// prepare for bevel
+	cornerRect.right -= frameWidth;
+	cornerRect.bottom -= frameWidth;
+
+	view->PopState();
+}
+
+
+static void
+draw_round_corner_background_right_bottom(BView* view,
+	BRect& cornerRect, const BRect& updateRect, const rgb_color& bevelColor,
+	const BGradientLinear& fillGradient, int32 width)
+{
+	view->PushState();
+
+	// constrain clipping region to corner
+	view->ClipToRect(cornerRect);
+
+	BRect ellipseRect(cornerRect);
+	ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
+	ellipseRect.top = ellipseRect.bottom - ellipseRect.Height() * 2;
+
+	// bevel
+	view->SetHighColor(bevelColor);
+	view->FillEllipse(ellipseRect);
+
+	// gradient
+	ellipseRect.InsetBy(width, width);
+	view->FillEllipse(ellipseRect, fillGradient);
+
+	view->PopState();
+}
+
+
+static void
+draw_round_bar_corner(BView* view, BRect& rect,
+	const rgb_color& edgeLightColor, const rgb_color& edgeShadowColor,
+	const rgb_color& frameLightColor, const rgb_color& frameShadowColor,
+	const rgb_color& fillLightColor, const rgb_color& fillShadowColor,
+	float leftInset, float topInset, float rightInset, float bottomInset,
+	orientation orientation, int32 edgeWidth, int32 frameWidth)
+{
+	BGradientLinear gradient;
+	gradient.AddColor(edgeShadowColor, 0);
+	gradient.AddColor(edgeLightColor, 255);
+	gradient.SetStart(rect.LeftTop());
+	if (orientation == B_HORIZONTAL)
+		gradient.SetEnd(rect.LeftBottom());
+	else
+		gradient.SetEnd(rect.RightTop());
+
+	view->FillEllipse(rect, gradient);
+
+	rect.left += leftInset * edgeWidth;
+	rect.top += topInset * edgeWidth;
+	rect.right += rightInset * edgeWidth;
+	rect.bottom += bottomInset * edgeWidth;
+
+	gradient.MakeEmpty();
+	gradient.AddColor(frameShadowColor, 0);
+	gradient.AddColor(frameLightColor, 255);
+	gradient.SetStart(rect.LeftTop());
+	if (orientation == B_HORIZONTAL)
+		gradient.SetEnd(rect.LeftBottom());
+	else
+		gradient.SetEnd(rect.RightTop());
+
+	view->FillEllipse(rect, gradient);
+
+	rect.left += leftInset * frameWidth;
+	rect.top += topInset * frameWidth;
+	rect.right += rightInset * frameWidth;
+	rect.bottom += bottomInset * frameWidth;
+
+	gradient.MakeEmpty();
+	gradient.AddColor(fillShadowColor, 0);
+	gradient.AddColor(fillLightColor, 255);
+	gradient.SetStart(rect.LeftTop());
+	if (orientation == B_HORIZONTAL)
+		gradient.SetEnd(rect.LeftBottom());
+	else
+		gradient.SetEnd(rect.RightTop());
+
+	view->FillEllipse(rect, gradient);
+}
 
 
 FlatControlLook::FlatControlLook()
@@ -137,10 +604,10 @@ FlatControlLook::DrawMenuBarBackground(BView* view, BRect& rect, const BRect& up
 		topTint = 1.0;
 		bottomTint = 1.0;
 
-		_DrawFrame(view, rect,
+		draw_frame(view, rect,
 			bevelColor1, bevelColor1,
 			bevelColor2, bevelColor2,
-			borders & B_TOP_BORDER);
+			borders & B_TOP_BORDER, client_ui_unit());
 	} else {
 		rgb_color cornerColor = tint_color(customColor, 1.0);
 		rgb_color bevelColorTop = tint_color(customColor, 1.0);
@@ -150,11 +617,11 @@ FlatControlLook::DrawMenuBarBackground(BView* view, BRect& rect, const BRect& up
 		topTint = 1.0;
 		bottomTint = 1.0;
 
-		_DrawFrame(view, rect,
+		draw_frame(view, rect,
 			bevelColorLeft, bevelColorTop,
 			bevelColorRightBottom, bevelColorRightBottom,
 			cornerColor, cornerColor,
-			borders);
+			borders, client_ui_unit());
 	}
 
 	// draw surface top
@@ -209,8 +676,9 @@ FlatControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
-	_DrawMenuFieldBackgroundInside(view, rect, updateRect, kRadius, kRadius, kRadius, kRadius, base,
-		flags, borders);
+	const float radius = scaled(kRadius);
+	_DrawMenuFieldBackgroundInside(view, rect, updateRect, radius, radius,
+		radius, radius, base, flags, borders);
 }
 
 
@@ -252,11 +720,11 @@ FlatControlLook::DrawMenuBackground(BView* view, BRect& rect,
 
 	bevelColor = tint_color(background, 1.1);
 
-	// draw inner bevel
-	_DrawFrame(view, rect,
+	// draw inner bevel, a pixel wide at 100%
+	draw_frame(view, rect,
 		bevelColor, bevelColor,
 		bevelColor, bevelColor,
-		borders);
+		borders, client_ui_unit());
 
 	// draw surface top
 	view->SetHighColor(background);
@@ -290,11 +758,11 @@ FlatControlLook::DrawMenuItemBackground(BView* view, BRect& rect,
 
 	rgb_color bevelShadowColor = (base.IsDark()) ? tint_color(selectedColor, 0.8) : tint_color(selectedColor, 1.2);
 
-	// draw surface edges
-	_DrawFrame(view, rect,
+	// draw surface edges, a pixel wide at 100%
+	draw_frame(view, rect,
 		base, bevelShadowColor,
 		base, bevelShadowColor,
-		borders);
+		borders, client_ui_unit());
 
 	// draw surface top
 	view->SetLowColor(selectedColor);
@@ -320,38 +788,49 @@ FlatControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 
 	view->SetHighColor(tint_color(base, 1.2));
 
-	// stroke a line around the entire scrollbar
+	// stroke a line around the entire scrollbar, as wide as the border the
+	// scroll bar leaves for it at the scale
 	// take care of border highlighting, scroll target is focus view
+	const int32 width = client_line_width(0);
 	if (isEnabled && isFocused) {
 		rgb_color borderColor = tint_color(base, 1.2);
 		rgb_color highlightColor = tint_color(base, 1.2);
 
-		view->BeginLineArray(4);
+		view->BeginLineArray(4 * width);
 
-		view->AddLine(BPoint(rect.left + 1, rect.bottom),
-			BPoint(rect.right, rect.bottom), borderColor);
-		view->AddLine(BPoint(rect.right, rect.top + 1),
-			BPoint(rect.right, rect.bottom - 1), borderColor);
+		BRect outer = rect;
+		for (int32 i = 0; i < width; i++) {
+			view->AddLine(BPoint(outer.left + width, outer.bottom),
+				BPoint(outer.right, outer.bottom), borderColor);
+			view->AddLine(BPoint(outer.right, outer.top + width),
+				BPoint(outer.right, outer.bottom - width), borderColor);
 
-		if (orientation == B_HORIZONTAL) {
-			view->AddLine(BPoint(rect.left, rect.top + 1),
-				BPoint(rect.left, rect.bottom), borderColor);
-		} else {
-			view->AddLine(BPoint(rect.left, rect.top),
-				BPoint(rect.left, rect.bottom), highlightColor);
-		}
+			if (orientation == B_HORIZONTAL) {
+				view->AddLine(BPoint(outer.left, outer.top + width),
+					BPoint(outer.left, outer.bottom), borderColor);
+			} else {
+				view->AddLine(BPoint(outer.left, outer.top),
+					BPoint(outer.left, outer.bottom), highlightColor);
+			}
 
-		if (orientation == B_HORIZONTAL) {
-			view->AddLine(BPoint(rect.left, rect.top),
-				BPoint(rect.right, rect.top), highlightColor);
-		} else {
-			view->AddLine(BPoint(rect.left + 1, rect.top),
-				BPoint(rect.right, rect.top), borderColor);
+			if (orientation == B_HORIZONTAL) {
+				view->AddLine(BPoint(outer.left, outer.top),
+					BPoint(outer.right, outer.top), highlightColor);
+			} else {
+				view->AddLine(BPoint(outer.left + width, outer.top),
+					BPoint(outer.right, outer.top), borderColor);
+			}
+			outer.InsetBy(1, 1);
 		}
 
 		view->EndLineArray();
-	} else
-		view->StrokeRect(rect);
+	} else {
+		BRect outer = rect;
+		for (int32 i = 0; i < width; i++) {
+			view->StrokeRect(outer);
+			outer.InsetBy(1, 1);
+		}
+	}
 
 	view->PopState();
 }
@@ -390,7 +869,8 @@ FlatControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	flags &= ~B_FLAT;
 
 	DrawScrollBarBackground(view, rect, updateRect, base, flags, orientation);
-	rect.InsetBy(1, 1);
+	const float unit = client_ui_unit();
+	rect.InsetBy(unit, unit);
 	DrawArrowShape(view, rect, updateRect, arrowColor, direction, flags, 1.0f);
 
 	// revert clipping constraints
@@ -479,6 +959,9 @@ FlatControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	view->SetDrawingMode(B_OP_OVER);
 	view->SetHighColor(dark1);
 
+	// the 100% drawing's pixels at the scale
+	const float unit = client_ui_unit();
+
 	// draw scroll thumb
 	if (isEnabled) {
 		// fill the clickable surface of the thumb
@@ -486,14 +969,16 @@ FlatControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 		BRegion clipping(updateRect);
 		DrawScrollBarBackground(view, rect, updateRect, base_panel, flags, orientation);
 		if (orientation == B_HORIZONTAL)
-			rect.InsetBy(0, 2);
+			rect.InsetBy(0, 2 * unit);
 		else
-			rect.InsetBy(2, 0);
+			rect.InsetBy(2 * unit, 0);
 		view->SetHighColor(base_panel);
 		view->FillRect(rect);
 
-		_DrawNonFlatButtonBackground(view, rect, updateRect, clipping, kRadius + 1, kRadius + 1,
-			kRadius + 1, kRadius + 1, thumbColor, false, flags, B_ALL_BORDERS, orientation);
+		const float radius = scaled(kRadius + 1);
+		_DrawNonFlatButtonBackground(view, rect, updateRect, clipping, radius,
+			radius, radius, radius, thumbColor, false, flags, B_ALL_BORDERS,
+			orientation);
 	} else {
 		DrawScrollBarBackground(view, rect, updateRect, base_panel, flags, orientation);
 	}
@@ -561,64 +1046,47 @@ FlatControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 			}
 		} else if (knobStyle == B_KNOB_LINES && isEnabled) {
 			// draw lines on the scroll bar thumb
+			// three dark and three light lines, each a pixel wide at 100%
+			const int32 u = (int32)unit;
+			static const int32 kDarkOffsets[] = { -3, 0, 3 };
+			static const int32 kLightOffsets[] = { -2, 1, 4 };
 			if (orientation == B_HORIZONTAL) {
-				float middle = rect.Width() / 2;
+				// where the middle line starts, as at 100% scaled
+				float middle = u == 1 ? rect.Width() / 2
+					: floorf((rect.Width() + 1 - u) / 2);
 
-				view->BeginLineArray(6);
-				view->AddLine(
-					BPoint(rect.left + middle - 3, rect.top + 2),
-					BPoint(rect.left + middle - 3, rect.bottom - 2),
-					knobDark);
-				view->AddLine(
-					BPoint(rect.left + middle, rect.top + 2),
-					BPoint(rect.left + middle, rect.bottom - 2),
-					knobDark);
-				view->AddLine(
-					BPoint(rect.left + middle + 3, rect.top + 2),
-					BPoint(rect.left + middle + 3, rect.bottom - 2),
-					knobDark);
-				view->AddLine(
-					BPoint(rect.left + middle - 2, rect.top + 2),
-					BPoint(rect.left + middle - 2, rect.bottom - 2),
-					knobLight);
-				view->AddLine(
-					BPoint(rect.left + middle + 1, rect.top + 2),
-					BPoint(rect.left + middle + 1, rect.bottom - 2),
-					knobLight);
-				view->AddLine(
-					BPoint(rect.left + middle + 4, rect.top + 2),
-					BPoint(rect.left + middle + 4, rect.bottom - 2),
-					knobLight);
+				view->BeginLineArray(6 * u);
+				for (int32 i = 0; i < 3; i++) {
+					for (int32 j = 0; j < u; j++) {
+						const float dark = rect.left + middle
+							+ kDarkOffsets[i] * u + j;
+						const float light = rect.left + middle
+							+ kLightOffsets[i] * u + j;
+						view->AddLine(BPoint(dark, rect.top + 2 * u),
+							BPoint(dark, rect.bottom - 2 * u), knobDark);
+						view->AddLine(BPoint(light, rect.top + 2 * u),
+							BPoint(light, rect.bottom - 2 * u), knobLight);
+					}
+				}
 				view->EndLineArray();
 			} else {
 				// B_VERTICAL
-				float middle = rect.Height() / 2;
+				float middle = u == 1 ? rect.Height() / 2
+					: floorf((rect.Height() + 1 - u) / 2);
 
-				view->BeginLineArray(6);
-				view->AddLine(
-					BPoint(rect.left + 2, rect.top + middle - 3),
-					BPoint(rect.right - 2, rect.top + middle - 3),
-					knobDark);
-				view->AddLine(
-					BPoint(rect.left + 2, rect.top + middle),
-					BPoint(rect.right - 2, rect.top + middle),
-					knobDark);
-				view->AddLine(
-					BPoint(rect.left + 2, rect.top + middle + 3),
-					BPoint(rect.right - 2, rect.top + middle + 3),
-					knobDark);
-				view->AddLine(
-					BPoint(rect.left + 2, rect.top + middle - 2),
-					BPoint(rect.right - 2, rect.top + middle - 2),
-					knobLight);
-				view->AddLine(
-					BPoint(rect.left + 2, rect.top + middle + 1),
-					BPoint(rect.right - 2, rect.top + middle + 1),
-					knobLight);
-				view->AddLine(
-					BPoint(rect.left + 2, rect.top + middle + 4),
-					BPoint(rect.right - 2, rect.top + middle + 4),
-					knobLight);
+				view->BeginLineArray(6 * u);
+				for (int32 i = 0; i < 3; i++) {
+					for (int32 j = 0; j < u; j++) {
+						const float dark = rect.top + middle
+							+ kDarkOffsets[i] * u + j;
+						const float light = rect.top + middle
+							+ kLightOffsets[i] * u + j;
+						view->AddLine(BPoint(rect.left + 2 * u, dark),
+							BPoint(rect.right - 2 * u, dark), knobDark);
+						view->AddLine(BPoint(rect.left + 2 * u, light),
+							BPoint(rect.right - 2 * u, light), knobLight);
+					}
+				}
 				view->EndLineArray();
 			}
 		}
@@ -665,45 +1133,46 @@ FlatControlLook::DrawScrollViewFrame(BView* view, BRect& rect,
 
 	rgb_color scrollbarFrameColor = tint_color(base, 1.2);
 
+	// the lines as wide as the border BScrollView leaves for them at the
+	// scale: a fancy border's outer edge and frame line, or a plain frame
+	const int32 frameWidth = borderStyle == B_FANCY_BORDER
+		? client_line_width(1) : client_line_width(0);
+
 	if (borderStyle == B_FANCY_BORDER)
 		_DrawOuterResessedFrame(view, rect, base, 1.0, 1.0, flags, borders);
 
-	if ((flags & B_FOCUSED) != 0) {
-		_DrawFrame(view, rect, scrollbarFrameColor, scrollbarFrameColor,
-			scrollbarFrameColor, scrollbarFrameColor, borders);
-	} else {
-		_DrawFrame(view, rect, scrollbarFrameColor, scrollbarFrameColor,
-			scrollbarFrameColor, scrollbarFrameColor, borders);
-	}
+	draw_frame(view, rect, scrollbarFrameColor, scrollbarFrameColor,
+		scrollbarFrameColor, scrollbarFrameColor, borders, frameWidth);
 
 	if (excludeScrollCorner) {
-		horizontalScrollBarFrame.InsetBy(-1, -1);
+		// the scroll bars lie the frame line's width inside the border
+		horizontalScrollBarFrame.InsetBy(-frameWidth, -frameWidth);
 
 		// do not overdraw the top edge
-		horizontalScrollBarFrame.top += 2;
+		horizontalScrollBarFrame.top += frameWidth + 1;
 		borders = _borders;
 		borders &= ~B_TOP_BORDER;
 		_DrawOuterResessedFrame(view, horizontalScrollBarFrame, base,
 			1.0, 1.0, flags, borders);
-		_DrawFrame(view, horizontalScrollBarFrame, scrollbarFrameColor,
+		draw_frame(view, horizontalScrollBarFrame, scrollbarFrameColor,
 			scrollbarFrameColor, scrollbarFrameColor, scrollbarFrameColor,
-			borders);
+			borders, frameWidth);
 
-		verticalScrollBarFrame.InsetBy(-1, -1);
+		verticalScrollBarFrame.InsetBy(-frameWidth, -frameWidth);
 
 		// do not overdraw the left edge
-		verticalScrollBarFrame.left += 2;
+		verticalScrollBarFrame.left += frameWidth + 1;
 		borders = _borders;
 		borders &= ~B_LEFT_BORDER;
 		_DrawOuterResessedFrame(view, verticalScrollBarFrame, base,
 			1.0, 1.0, flags, borders);
-		_DrawFrame(view, verticalScrollBarFrame, scrollbarFrameColor,
+		draw_frame(view, verticalScrollBarFrame, scrollbarFrameColor,
 			scrollbarFrameColor, scrollbarFrameColor, scrollbarFrameColor,
-			borders);
+			borders, frameWidth);
 
 		// exclude recessed frame
-		scrollCornerFillRect.top++;
-		scrollCornerFillRect.left++;
+		scrollCornerFillRect.top += frameWidth;
+		scrollCornerFillRect.left += frameWidth;
 	}
 
 	if (scrollCornerFillRect.IsValid()) {
@@ -869,51 +1338,54 @@ FlatControlLook::DrawSliderBar(BView* view, BRect rect, const BRect& updateRect,
 		frameShadowColor = tint_color(fillColor, frameShadowTint);
 	}
 
-	if (orientation == B_HORIZONTAL) {
-		_DrawRoundBarCorner(view, leftCorner, updateRect, edgeLightColor,
-			edgeShadowColor, frameLightColor, frameShadowColor, fillLightColor,
-			fillShadowColor, 1.0, 1.0, 0.0, -1.0, orientation);
+	// each line as wide as Renku's look draws it at the scale
+	const int32 edgeWidth = client_line_width(0);
+	const int32 frameWidth = client_line_width(1);
 
-		_DrawRoundBarCorner(view, rightCorner, updateRect, edgeLightColor,
-			edgeShadowColor, frameLightColor, frameShadowColor, fillLightColor,
-			fillShadowColor, 0.0, 1.0, -1.0, -1.0, orientation);
-	} else {
-		_DrawRoundBarCorner(view, leftCorner, updateRect, edgeLightColor,
-			edgeShadowColor, frameLightColor, frameShadowColor, fillLightColor,
-			fillShadowColor, 1.0, 1.0, -1.0, 0.0, orientation);
-
-		_DrawRoundBarCorner(view, rightCorner, updateRect, edgeLightColor,
-			edgeShadowColor, frameLightColor, frameShadowColor, fillLightColor,
-			fillShadowColor, 1.0, 0.0, -1.0, -1.0, orientation);
+	if (ShouldDraw(view, leftCorner, updateRect)) {
+		if (orientation == B_HORIZONTAL) {
+			draw_round_bar_corner(view, leftCorner, edgeLightColor,
+				edgeShadowColor, frameLightColor, frameShadowColor,
+				fillLightColor, fillShadowColor, 1.0, 1.0, 0.0, -1.0,
+				orientation, edgeWidth, frameWidth);
+		} else {
+			draw_round_bar_corner(view, leftCorner, edgeLightColor,
+				edgeShadowColor, frameLightColor, frameShadowColor,
+				fillLightColor, fillShadowColor, 1.0, 1.0, -1.0, 0.0,
+				orientation, edgeWidth, frameWidth);
+		}
+	}
+	if (ShouldDraw(view, rightCorner, updateRect)) {
+		if (orientation == B_HORIZONTAL) {
+			draw_round_bar_corner(view, rightCorner, edgeLightColor,
+				edgeShadowColor, frameLightColor, frameShadowColor,
+				fillLightColor, fillShadowColor, 0.0, 1.0, -1.0, -1.0,
+				orientation, edgeWidth, frameWidth);
+		} else {
+			draw_round_bar_corner(view, rightCorner, edgeLightColor,
+				edgeShadowColor, frameLightColor, frameShadowColor,
+				fillLightColor, fillShadowColor, 1.0, 0.0, -1.0, -1.0,
+				orientation, edgeWidth, frameWidth);
+		}
 	}
 
 	view->PopState();
 
-	view->BeginLineArray(4);
 	if (orientation == B_HORIZONTAL) {
-		view->AddLine(barRect.LeftTop(), barRect.RightTop(),
-			edgeShadowColor);
-		view->AddLine(barRect.LeftBottom(), barRect.RightBottom(),
-			edgeLightColor);
-		barRect.InsetBy(0, 1);
-		view->AddLine(barRect.LeftTop(), barRect.RightTop(),
-			frameShadowColor);
-		view->AddLine(barRect.LeftBottom(), barRect.RightBottom(),
-			frameLightColor);
-		barRect.InsetBy(0, 1);
+		draw_frame(view, barRect, edgeShadowColor, edgeShadowColor,
+			edgeLightColor, edgeLightColor, B_TOP_BORDER | B_BOTTOM_BORDER,
+			edgeWidth);
+		draw_frame(view, barRect, frameShadowColor, frameShadowColor,
+			frameLightColor, frameLightColor, B_TOP_BORDER | B_BOTTOM_BORDER,
+			frameWidth);
 	} else {
-		view->AddLine(barRect.LeftTop(), barRect.LeftBottom(),
-			edgeShadowColor);
-		view->AddLine(barRect.RightTop(), barRect.RightBottom(),
-			edgeLightColor);
-		barRect.InsetBy(1, 0);
-		view->AddLine(barRect.LeftTop(), barRect.LeftBottom(),
-			frameShadowColor);
-		view->AddLine(barRect.RightTop(), barRect.RightBottom(),
-			frameLightColor);
-		barRect.InsetBy(1, 0);
+		draw_frame(view, barRect, edgeShadowColor, edgeShadowColor,
+			edgeLightColor, edgeLightColor, B_LEFT_BORDER | B_RIGHT_BORDER,
+			edgeWidth);
+		draw_frame(view, barRect, frameShadowColor, frameShadowColor,
+			frameLightColor, frameLightColor, B_LEFT_BORDER | B_RIGHT_BORDER,
+			frameWidth);
 	}
-	view->EndLineArray();
 
 	view->SetDrawingMode(oldMode);
 
@@ -963,11 +1435,14 @@ FlatControlLook::DrawSliderThumb(BView* view, BRect& rect, const BRect& updateRe
 		frameShadowColor = tint_color(base, frameShadowTint);
 	}
 
+	// the shadow and the lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect originalRect(rect);
-	rect.right--;
-	rect.bottom--;
+	rect.right -= unit;
+	rect.bottom -= unit;
 
-	_DrawFrame(view, rect, shadowColor, shadowColor, shadowColor, shadowColor);
+	draw_frame(view, rect, shadowColor, shadowColor, shadowColor, shadowColor,
+		B_ALL_BORDERS, unit);
 
 	flags &= ~B_ACTIVATED;
 	flags &= ~B_FLAT;
@@ -976,24 +1451,28 @@ FlatControlLook::DrawSliderThumb(BView* view, BRect& rect, const BRect& updateRe
 	// thumb edge
 	if (orientation == B_HORIZONTAL) {
 		rect.InsetBy(0, floorf(rect.Height() / 4));
-		rect.left = floorf((rect.left + rect.right) / 2);
-		rect.right = rect.left;
+		rect.left = floorf((rect.left + rect.right + 1 - unit) / 2);
+		rect.right = rect.left + unit - 1;
 		shadowColor = tint_color(thumbColor, 1.5);
 		view->SetHighColor(shadowColor);
-		view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
+		view->FillRect(BRect(rect.left, rect.top, rect.left + unit - 1,
+			rect.bottom));
 		rgb_color lightColor = tint_color(thumbColor, 1.0);
 		view->SetHighColor(lightColor);
-		view->StrokeLine(rect.RightTop(), rect.RightBottom());
+		view->FillRect(BRect(rect.right - unit + 1, rect.top, rect.right,
+			rect.bottom));
 	} else {
 		rect.InsetBy(floorf(rect.Width() / 4), 0);
-		rect.top = floorf((rect.top + rect.bottom) / 2);
-		rect.bottom = rect.top + 1;
+		rect.top = floorf((rect.top + rect.bottom + 1 - unit) / 2);
+		rect.bottom = rect.top + 2 * unit - 1;
 		shadowColor = tint_color(thumbColor, 1.5);
 		view->SetHighColor(shadowColor);
-		view->StrokeLine(rect.LeftTop(), rect.RightTop());
+		view->FillRect(BRect(rect.left, rect.top, rect.right,
+			rect.top + unit - 1));
 		rgb_color lightColor = tint_color(thumbColor, 1.0);
 		view->SetHighColor(lightColor);
-		view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+		view->FillRect(BRect(rect.left, rect.bottom - unit + 1, rect.right,
+			rect.bottom));
 	}
 
 	view->SetDrawingMode(B_OP_COPY);
@@ -1027,9 +1506,15 @@ FlatControlLook::DrawActiveTab(BView* view, BRect& rect,
 	rgb_color bevelShadowColor;
 	rgb_color bevelLightColor;
 	float tint = (base.IsDark()) ? 0.8 : 1.3;
+	// each line as wide as Renku's look draws it at the scale
+	const int32 edgeWidth = client_line_width(0);
+	const int32 frameWidth = client_line_width(1);
+	const int32 bevelWidth = client_line_width(2);
+	const float inset = scaled(3);
+
 	BGradientLinear fillGradient;
-	fillGradient.SetStart(rect.LeftTop() + BPoint(3, 3));
-	fillGradient.SetEnd(rect.LeftBottom() + BPoint(3, -3));
+	fillGradient.SetStart(rect.LeftTop() + BPoint(inset, inset));
+	fillGradient.SetEnd(rect.LeftBottom() + BPoint(inset, -inset));
 
 	if ((flags & B_DISABLED) != 0) {
 		edgeLightColor = base;
@@ -1052,7 +1537,7 @@ FlatControlLook::DrawActiveTab(BView* view, BRect& rect,
 		fillGradient.AddColor(tint_color(base, 1.0), 255);
 	}
 
-	static const float kRoundCornerRadius = kRadius;
+	const float kRoundCornerRadius = scaled(kRadius);
 
 	// left top corner dimensions
 	BRect leftTopCorner(rect);
@@ -1083,56 +1568,70 @@ FlatControlLook::DrawActiveTab(BView* view, BRect& rect,
 			roundCorner[1] = rightTopCorner;
 
 			// draw the left top corner
-			_DrawRoundCornerLeftTop(view, leftTopCorner, updateRect, base,
-				edgeShadowColor, frameLightColor, bevelLightColor,
-				fillGradient);
+			draw_round_corner_frame_left_top(view, leftTopCorner, updateRect,
+				base, edgeShadowColor, frameLightColor, edgeWidth, frameWidth);
+			draw_round_corner_background_left_top(view, leftTopCorner,
+				updateRect, bevelLightColor, fillGradient, bevelWidth);
 			// draw the right top corner
-			_DrawRoundCornerRightTop(view, rightTopCorner, updateRect, base,
-				edgeShadowColor, edgeLightColor, frameLightColor,
-				frameShadowColor, bevelLightColor, bevelShadowColor,
-				fillGradient);
+			draw_round_corner_frame_right_top(view, rightTopCorner, updateRect,
+				base, edgeShadowColor, edgeLightColor, frameLightColor,
+				frameShadowColor, edgeWidth, frameWidth);
+			draw_round_corner_background_right_top(view, rightTopCorner,
+				updateRect, bevelLightColor, bevelShadowColor, fillGradient,
+				bevelWidth);
 			break;
 		case B_BOTTOM_BORDER:
 			roundCorner[0] = leftBottomCorner;
 			roundCorner[1] = rightBottomCorner;
 
 			// draw the left bottom corner
-			_DrawRoundCornerLeftBottom(view, leftBottomCorner, updateRect, base,
-				edgeShadowColor, edgeLightColor, frameLightColor,
-				frameShadowColor, bevelLightColor, bevelShadowColor,
-				fillGradient);
+			draw_round_corner_frame_left_bottom(view, leftBottomCorner,
+				updateRect, base, edgeShadowColor, edgeLightColor,
+				frameLightColor, frameShadowColor, edgeWidth, frameWidth);
+			draw_round_corner_background_left_bottom(view, leftBottomCorner,
+				updateRect, bevelLightColor, bevelShadowColor, fillGradient,
+				bevelWidth);
 			// draw the right bottom corner
-			_DrawRoundCornerRightBottom(view, rightBottomCorner, updateRect,
-				base, edgeLightColor, frameShadowColor, bevelShadowColor,
-				fillGradient);
+			draw_round_corner_frame_right_bottom(view, rightBottomCorner,
+				updateRect, base, edgeLightColor, frameShadowColor, edgeWidth,
+				frameWidth);
+			draw_round_corner_background_right_bottom(view, rightBottomCorner,
+				updateRect, bevelShadowColor, fillGradient, bevelWidth);
 			break;
 		case B_LEFT_BORDER:
 			roundCorner[0] = leftTopCorner;
 			roundCorner[1] = leftBottomCorner;
 
 			// draw the left top corner
-			_DrawRoundCornerLeftTop(view, leftTopCorner, updateRect, base,
-				edgeShadowColor, frameLightColor, bevelLightColor,
-				fillGradient);
+			draw_round_corner_frame_left_top(view, leftTopCorner, updateRect,
+				base, edgeShadowColor, frameLightColor, edgeWidth, frameWidth);
+			draw_round_corner_background_left_top(view, leftTopCorner,
+				updateRect, bevelLightColor, fillGradient, bevelWidth);
 			// draw the left bottom corner
-			_DrawRoundCornerLeftBottom(view, leftBottomCorner, updateRect, base,
-				edgeShadowColor, edgeLightColor, frameLightColor,
-				frameShadowColor, bevelLightColor, bevelShadowColor,
-				fillGradient);
+			draw_round_corner_frame_left_bottom(view, leftBottomCorner,
+				updateRect, base, edgeShadowColor, edgeLightColor,
+				frameLightColor, frameShadowColor, edgeWidth, frameWidth);
+			draw_round_corner_background_left_bottom(view, leftBottomCorner,
+				updateRect, bevelLightColor, bevelShadowColor, fillGradient,
+				bevelWidth);
 			break;
 		case B_RIGHT_BORDER:
 			roundCorner[0] = rightTopCorner;
 			roundCorner[1] = rightBottomCorner;
 
 			// draw the right top corner
-			_DrawRoundCornerRightTop(view, rightTopCorner, updateRect, base,
-				edgeShadowColor, edgeLightColor, frameLightColor,
-				frameShadowColor, bevelLightColor, bevelShadowColor,
-				fillGradient);
+			draw_round_corner_frame_right_top(view, rightTopCorner, updateRect,
+				base, edgeShadowColor, edgeLightColor, frameLightColor,
+				frameShadowColor, edgeWidth, frameWidth);
+			draw_round_corner_background_right_top(view, rightTopCorner,
+				updateRect, bevelLightColor, bevelShadowColor, fillGradient,
+				bevelWidth);
 			// draw the right bottom corner
-			_DrawRoundCornerRightBottom(view, rightBottomCorner, updateRect,
-				base, edgeLightColor, frameShadowColor, bevelShadowColor,
-				fillGradient);
+			draw_round_corner_frame_right_bottom(view, rightBottomCorner,
+				updateRect, base, edgeLightColor, frameShadowColor, edgeWidth,
+				frameWidth);
+			draw_round_corner_background_right_bottom(view, rightBottomCorner,
+				updateRect, bevelShadowColor, fillGradient, bevelWidth);
 			break;
 	}
 
@@ -1157,25 +1656,25 @@ FlatControlLook::DrawActiveTab(BView* view, BRect& rect,
 	}
 
 	// draw the rest of frame and fill
-	_DrawFrame(view, rect, edgeShadowColor, edgeShadowColor, edgeLightColor,
-		edgeLightColor, borders);
+	draw_frame(view, rect, edgeShadowColor, edgeShadowColor, edgeLightColor,
+		edgeLightColor, borders, edgeWidth);
 	if (side == B_TOP_BORDER || side == B_BOTTOM_BORDER) {
 		if ((borders & B_LEFT_BORDER) == 0)
-			rect.left++;
+			rect.left += edgeWidth;
 		if ((borders & B_RIGHT_BORDER) == 0)
-			rect.right--;
+			rect.right -= edgeWidth;
 	} else if (side == B_LEFT_BORDER || side == B_RIGHT_BORDER) {
 		if ((borders & B_TOP_BORDER) == 0)
-			rect.top++;
+			rect.top += edgeWidth;
 		if ((borders & B_BOTTOM_BORDER) == 0)
-			rect.bottom--;
+			rect.bottom -= edgeWidth;
 	}
 
-	_DrawFrame(view, rect, frameLightColor, frameLightColor, frameShadowColor,
-		frameShadowColor, bordersToDraw);
+	draw_frame(view, rect, frameLightColor, frameLightColor, frameShadowColor,
+		frameShadowColor, bordersToDraw, frameWidth);
 
-	_DrawFrame(view, rect, bevelLightColor, bevelLightColor, bevelShadowColor,
-		bevelShadowColor);
+	draw_frame(view, rect, bevelLightColor, bevelLightColor, bevelShadowColor,
+		bevelShadowColor, B_ALL_BORDERS, bevelWidth);
 
 	view->FillRect(rect, fillGradient);
 
@@ -1205,13 +1704,17 @@ FlatControlLook::DrawSplitter(BView* view, BRect& rect, const BRect& updateRect,
 	if (borders != 0 && rect.Width() > 3 && rect.Height() > 3)
 		DrawRaisedBorder(view, rect, updateRect, background, flags, borders);
 
+	// the dots are blocks of the scale's whole pixels, in a strip two of
+	// them wide
+	const float u = client_ui_unit();
+
 	// dots and rest of background
 	if (orientation == B_HORIZONTAL) {
 		if (rect.Width() > 2) {
 			// background on left/right
 			BRegion region(rect);
-			rect.left = floorf((rect.left + rect.right) / 2.0 - 0.5);
-			rect.right = rect.left + 1;
+			rect.left = floorf((rect.left + rect.right + 1) / 2.0 - u);
+			rect.right = rect.left + 2 * u - 1;
 			region.Exclude(rect);
 			view->SetHighColor(background);
 			view->FillRegion(&region);
@@ -1240,21 +1743,22 @@ FlatControlLook::DrawSplitter(BView* view, BRect& rect, const BRect& updateRect,
 					break;
 			}
 			view->SetHighColor(col1);
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
+			view->FillRect(BRect(dot.x, dot.y, dot.x + u - 1, dot.y + u - 1),
+				B_SOLID_LOW);
 			view->SetHighColor(col2);
-			dot.x++;
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
-			dot.x -= 1.0;
+			view->FillRect(BRect(dot.x + u, dot.y, dot.x + 2 * u - 1,
+				dot.y + u - 1), B_SOLID_LOW);
+
 			// next pixel
 			num++;
-			dot.y++;
+			dot.y += u;
 		}
 	} else {
 		if (rect.Height() > 2) {
 			// background on left/right
 			BRegion region(rect);
-			rect.top = floorf((rect.top + rect.bottom) / 2.0 - 0.5);
-			rect.bottom = rect.top + 1;
+			rect.top = floorf((rect.top + rect.bottom + 1) / 2.0 - u);
+			rect.bottom = rect.top + 2 * u - 1;
 			region.Exclude(rect);
 			view->SetHighColor(background);
 			view->FillRegion(&region);
@@ -1283,14 +1787,15 @@ FlatControlLook::DrawSplitter(BView* view, BRect& rect, const BRect& updateRect,
 					break;
 			}
 			view->SetHighColor(col1);
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
+			view->FillRect(BRect(dot.x, dot.y, dot.x + u - 1, dot.y + u - 1),
+				B_SOLID_LOW);
 			view->SetHighColor(col2);
-			dot.y++;
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
-			dot.y -= 1.0;
+			view->FillRect(BRect(dot.x, dot.y + u, dot.x + u - 1,
+				dot.y + 2 * u - 1), B_SOLID_LOW);
+
 			// next pixel
 			num++;
-			dot.x++;
+			dot.x += u;
 		}
 	}
 }
@@ -1309,8 +1814,10 @@ FlatControlLook::DrawBorder(BView* view, BRect& rect, const BRect& updateRect,
 
 	rgb_color scrollbarFrameColor = tint_color(base, 1.0);
 
-	_DrawFrame(view, rect, scrollbarFrameColor, scrollbarFrameColor,
-		scrollbarFrameColor, scrollbarFrameColor, borders);
+	// as wide as the border BScrollView leaves for it at the scale
+	draw_frame(view, rect, scrollbarFrameColor, scrollbarFrameColor,
+		scrollbarFrameColor, scrollbarFrameColor, borders,
+		client_line_width(0));
 }
 
 
@@ -1319,7 +1826,8 @@ FlatControlLook::DrawRaisedBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
-	_DrawFrame(view, rect, base, base, base, base, borders);
+	draw_frame(view, rect, base, base, base, base, borders,
+		client_line_width(0));
 }
 
 
@@ -1369,8 +1877,9 @@ FlatControlLook::DrawGroupFrame(BView* view, BRect& rect, const BRect& updateRec
 	if (base.IsDark())
 		frameColor = tint_color(base, 0.9);
 
-	// Draws only one flat frame:
-	_DrawFrame(view, rect, frameColor, frameColor, frameColor, frameColor, borders);
+	// Draws only one flat frame, a pixel wide at 100%:
+	draw_frame(view, rect, frameColor, frameColor, frameColor, frameColor,
+		borders, client_line_width(0));
 }
 
 
@@ -1419,6 +1928,15 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// radii are given at 100%; each line is as wide as the frame insets
+	// leave for it at the scale
+	leftTopRadius = scaled(leftTopRadius);
+	rightTopRadius = scaled(rightTopRadius);
+	leftBottomRadius = scaled(leftBottomRadius);
+	rightBottomRadius = scaled(rightBottomRadius);
+	const int32 edgeWidth = client_line_width(0);
+	const int32 frameWidth = client_line_width(1);
+
 	const rgb_color customColor = background; // custom color for borders
 	rgb_color customColor2 = tint_color(ui_color(B_CONTROL_TEXT_COLOR), 0.55);
 
@@ -1435,8 +1953,10 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 	// (mouse hovering or focussed), draw it flat.
 	if ((flags & B_FLAT) != 0 && (flags & (B_ACTIVATED | B_PARTIALLY_ACTIVATED)) == 0
 		&& ((flags & (B_HOVER | B_FOCUSED)) == 0 || (flags & B_DISABLED) != 0)) {
-		_DrawFrame(view, rect, background, background, background, background, borders);
-		_DrawFrame(view, rect, background, background, background, background, borders);
+		draw_frame(view, rect, background, background, background, background,
+			borders, edgeWidth);
+		draw_frame(view, rect, background, background, background, background,
+			borders, frameWidth);
 		view->PopState();
 		return;
 	}
@@ -1449,15 +1969,20 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 	drawing_mode oldMode = view->DrawingMode();
 
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
+		// In what the button grows by, 3 pixels at 100%: a gap, then a ring
+		// a pixel wide at 100%.
 		float tint = (base.IsDark()) ? 1.4 : 0.8;
-		rect.InsetBy(1, 1);
-		rect.InsetBy(1, 1);
+		const float ring = client_ui_unit();
+		const float gap = client_default_button_growth() - ring;
+		rect.InsetBy(gap, gap);
 
 		cornerBgColor = tint_color(ui_color(B_WINDOW_TAB_COLOR), tint);
 
 		view->SetHighColor(tint_color(ui_color(B_WINDOW_TAB_COLOR), tint));
-		view->StrokeRoundRect(rect, leftTopRadius, leftTopRadius);
-		rect.InsetBy(1, 1);
+		for (int32 i = 0; i < (int32)ring; i++) {
+			view->StrokeRoundRect(rect, leftTopRadius, leftTopRadius);
+			rect.InsetBy(1, 1);
+		}
 	} else {
 		if ((flags & B_BLEND_FRAME) != 0) {
 			// set the background color to transparent for the case
@@ -1486,8 +2011,9 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 			floorf(rect.left + leftTopRadius),
 			floorf(rect.top + leftTopRadius));
 		BRect cornerRect(leftTopCorner);
-		_DrawRoundCornerFrameLeftTop(view, leftTopCorner, updateRect,
-			cornerBgColor, edgeShadowColor, frameLightColor);
+		draw_round_corner_frame_left_top(view, leftTopCorner, updateRect,
+			cornerBgColor, edgeShadowColor, frameLightColor, edgeWidth,
+			frameWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
@@ -1498,9 +2024,9 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 			floorf(rect.top), floorf(rect.right),
 			floorf(rect.top + rightTopRadius));
 		BRect cornerRect(rightTopCorner);
-		_DrawRoundCornerFrameRightTop(view, rightTopCorner, updateRect,
+		draw_round_corner_frame_right_top(view, rightTopCorner, updateRect,
 			cornerBgColor, edgeShadowColor, edgeLightColor,
-			frameLightColor, frameShadowColor);
+			frameLightColor, frameShadowColor, edgeWidth, frameWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
@@ -1511,9 +2037,9 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 			floorf(rect.bottom - leftBottomRadius),
 			floorf(rect.left + leftBottomRadius), floorf(rect.bottom));
 		BRect cornerRect(leftBottomCorner);
-		_DrawRoundCornerFrameLeftBottom(view, leftBottomCorner, updateRect,
-			cornerBgColor, edgeShadowColor, edgeLightColor,
-			frameLightColor, frameShadowColor);
+		draw_round_corner_frame_left_bottom(view, leftBottomCorner,
+			updateRect, cornerBgColor, edgeShadowColor, edgeLightColor,
+			frameLightColor, frameShadowColor, edgeWidth, frameWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
@@ -1524,8 +2050,9 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 			floorf(rect.bottom - rightBottomRadius), floorf(rect.right),
 			floorf(rect.bottom));
 		BRect cornerRect(rightBottomCorner);
-		_DrawRoundCornerFrameRightBottom(view, rightBottomCorner,
-			updateRect, cornerBgColor, edgeLightColor, frameShadowColor);
+		draw_round_corner_frame_right_bottom(view, rightBottomCorner,
+			updateRect, cornerBgColor, edgeLightColor, frameShadowColor,
+			edgeWidth, frameWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
@@ -1533,9 +2060,10 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
 		_DrawOuterResessedFrame(view, rect, background, 0, 0, flags, borders);
 	} else {
-		if ((flags & B_FOCUSED) != 0)
-			_DrawOuterResessedFrame(view, rect, tint_color(background, 1.15), 0, 0);
-		else
+		if ((flags & B_FOCUSED) != 0) {
+			_DrawOuterResessedFrame(view, rect, tint_color(background, 1.15),
+				0, 0);
+		} else
 			_DrawOuterResessedFrame(view, rect, background, 0, 0, flags, borders);
 	}
 
@@ -1546,13 +2074,13 @@ FlatControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 		drawing_mode oldDrawingMode = view->DrawingMode();
 		view->SetDrawingMode(B_OP_ALPHA);
 
-		_DrawFrame(view, rect, frameLightColor, frameLightColor, frameShadowColor, frameShadowColor,
-			borders);
+		draw_frame(view, rect, frameLightColor, frameLightColor,
+			frameShadowColor, frameShadowColor, borders, frameWidth);
 
 		view->SetDrawingMode(oldDrawingMode);
 	} else {
-		_DrawFrame(view, rect, frameLightColor, frameLightColor, frameShadowColor, frameShadowColor,
-			borders);
+		draw_frame(view, rect, frameLightColor, frameLightColor,
+			frameShadowColor, frameShadowColor, borders, frameWidth);
 	}
 
 	// restore the clipping constraints of the view
@@ -1567,19 +2095,21 @@ FlatControlLook::_DrawOuterResessedFrame(BView* view, BRect& rect,
 {
 	rgb_color edgeLightColor =  base;
 	rgb_color edgeShadowColor = base;
+	// as wide as the frame insets leave for it at the scale
+	const int32 width = client_line_width(0);
 
 	if ((flags & B_BLEND_FRAME) != 0) {
 		// assumes the background has already been painted
 		drawing_mode oldDrawingMode = view->DrawingMode();
 		view->SetDrawingMode(B_OP_ALPHA);
 
-		_DrawFrame(view, rect, edgeShadowColor, edgeShadowColor, edgeLightColor, edgeLightColor,
-			borders);
+		draw_frame(view, rect, edgeShadowColor, edgeShadowColor,
+			edgeLightColor, edgeLightColor, borders, width);
 
 		view->SetDrawingMode(oldDrawingMode);
 	} else {
-		_DrawFrame(view, rect, edgeShadowColor, edgeShadowColor, edgeLightColor, edgeLightColor,
-			borders);
+		draw_frame(view, rect, edgeShadowColor, edgeShadowColor,
+			edgeLightColor, edgeLightColor, borders, width);
 	}
 }
 
@@ -1592,6 +2122,12 @@ FlatControlLook::_DrawButtonBackground(BView* view, BRect& rect,
 {
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
+
+	// radii are given at 100%
+	leftTopRadius = scaled(leftTopRadius);
+	rightTopRadius = scaled(rightTopRadius);
+	leftBottomRadius = scaled(leftBottomRadius);
+	rightBottomRadius = scaled(rightBottomRadius);
 
 	// save the clipping constraints of the view
 	view->PushState();
@@ -1640,31 +2176,37 @@ FlatControlLook::_DrawNonFlatButtonBackground(BView* view, BRect& rect,
 	BGradientLinear fillGradient;
 	_MakeButtonGradient(fillGradient, rect, base, flags, orientation);
 
+	// the frame's lines and the bevel's at the scale
+	const int32 frameWidth = client_line_width(0) + client_line_width(1);
+	const int32 bevelWidth = client_line_width(2);
+	const int32 unit = (int32)client_ui_unit();
+
 	// rounded corners
 
 	if ((borders & B_LEFT_BORDER) != 0 && (borders & B_TOP_BORDER) != 0
 		&& leftTopRadius > 0) {
 		// draw left top rounded corner
 		BRect leftTopCorner(floorf(rect.left), floorf(rect.top),
-			floorf(rect.left + leftTopRadius - 2.0),
-			floorf(rect.top + leftTopRadius - 2.0));
+			floorf(rect.left + leftTopRadius - frameWidth),
+			floorf(rect.top + leftTopRadius - frameWidth));
 		clipping.Exclude(leftTopCorner);
 		BRect cornerRect(leftTopCorner);
-		_DrawRoundCornerBackgroundLeftTop(view, leftTopCorner, updateRect,
-			bevelLightColor, fillGradient);
+		draw_round_corner_background_left_top(view, leftTopCorner, updateRect,
+			bevelLightColor, fillGradient, bevelWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
 	if ((borders & B_TOP_BORDER) != 0 && (borders & B_RIGHT_BORDER) != 0
 		&& rightTopRadius > 0) {
 		// draw right top rounded corner
-		BRect rightTopCorner(floorf(rect.right - rightTopRadius + 2.0),
+		BRect rightTopCorner(floorf(rect.right - rightTopRadius + frameWidth),
 			floorf(rect.top), floorf(rect.right),
-			floorf(rect.top + rightTopRadius - 2.0));
+			floorf(rect.top + rightTopRadius - frameWidth));
 		clipping.Exclude(rightTopCorner);
 		BRect cornerRect(rightTopCorner);
-		_DrawRoundCornerBackgroundRightTop(view, rightTopCorner,
-			updateRect, bevelLightColor, bevelShadowColor, fillGradient);
+		draw_round_corner_background_right_top(view, rightTopCorner,
+			updateRect, bevelLightColor, bevelShadowColor, fillGradient,
+			bevelWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
@@ -1672,76 +2214,58 @@ FlatControlLook::_DrawNonFlatButtonBackground(BView* view, BRect& rect,
 		&& leftBottomRadius > 0) {
 		// draw left bottom rounded corner
 		BRect leftBottomCorner(floorf(rect.left),
-			floorf(rect.bottom - leftBottomRadius + 2.0),
-			floorf(rect.left + leftBottomRadius - 2.0),
+			floorf(rect.bottom - leftBottomRadius + frameWidth),
+			floorf(rect.left + leftBottomRadius - frameWidth),
 			floorf(rect.bottom));
 		clipping.Exclude(leftBottomCorner);
 		BRect cornerRect(leftBottomCorner);
-		_DrawRoundCornerBackgroundLeftBottom(view, leftBottomCorner,
-			updateRect, bevelLightColor, bevelShadowColor, fillGradient);
+		draw_round_corner_background_left_bottom(view, leftBottomCorner,
+			updateRect, bevelLightColor, bevelShadowColor, fillGradient,
+			bevelWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
 	if ((borders & B_RIGHT_BORDER) != 0 && (borders & B_BOTTOM_BORDER) != 0
 		&& rightBottomRadius > 0) {
 		// draw right bottom rounded corner
-		BRect rightBottomCorner(floorf(rect.right - rightBottomRadius + 2.0),
-			floorf(rect.bottom - rightBottomRadius + 2.0), floorf(rect.right),
-			floorf(rect.bottom));
+		BRect rightBottomCorner(
+			floorf(rect.right - rightBottomRadius + frameWidth),
+			floorf(rect.bottom - rightBottomRadius + frameWidth),
+			floorf(rect.right), floorf(rect.bottom));
 		clipping.Exclude(rightBottomCorner);
 		BRect cornerRect(rightBottomCorner);
-		_DrawRoundCornerBackgroundRightBottom(view, rightBottomCorner,
-			updateRect, bevelShadowColor, fillGradient);
+		draw_round_corner_background_right_bottom(view, rightBottomCorner,
+			updateRect, bevelShadowColor, fillGradient, bevelWidth);
 		view->ClipToInverseRect(cornerRect);
 	}
 
 	// draw inner bevel
 
 	if ((flags & B_ACTIVATED) != 0) {
-		view->BeginLineArray(4);
-
-		// shadow along left/top borders
-		if (borders & B_LEFT_BORDER) {
-			view->AddLine(BPoint(rect.left, rect.top),
-				BPoint(rect.left, rect.bottom), buttonBgColor);
-			rect.left++;
-		}
-		if (borders & B_TOP_BORDER) {
-			view->AddLine(BPoint(rect.left, rect.top),
-				BPoint(rect.right, rect.top), buttonBgColor);
-			rect.top++;
-		}
-
-		// softer shadow along left/top borders
-		if (borders & B_LEFT_BORDER) {
-			view->AddLine(BPoint(rect.left, rect.top),
-				BPoint(rect.left, rect.bottom), buttonBgColor);
-			rect.left++;
-		}
-		if (borders & B_TOP_BORDER) {
-			view->AddLine(BPoint(rect.left, rect.top),
-				BPoint(rect.right, rect.top), buttonBgColor);
-			rect.top++;
-		}
-
-		view->EndLineArray();
+		// shadow, then a softer one, along the left and top borders
+		draw_frame(view, rect, buttonBgColor, buttonBgColor, buttonBgColor,
+			buttonBgColor, borders & (B_LEFT_BORDER | B_TOP_BORDER),
+			bevelWidth);
+		draw_frame(view, rect, buttonBgColor, buttonBgColor, buttonBgColor,
+			buttonBgColor, borders & (B_LEFT_BORDER | B_TOP_BORDER),
+			client_line_width(3));
 	} else {
-		_DrawFrame(view, rect,
+		draw_frame(view, rect,
 			buttonBgColor, buttonBgColor,
 			buttonBgColor, buttonBgColor,
-			buttonBgColor, buttonBgColor, borders);
+			buttonBgColor, buttonBgColor, borders, bevelWidth);
 	}
 
 	if (popupIndicator) {
 		BRect indicatorRect(rect);
-		rect.right -= kButtonPopUpIndicatorWidth;
-		indicatorRect.left = rect.right + 3;
-			// 2 pixels for the separator
+		rect.right -= scaled(kButtonPopUpIndicatorWidth);
+		indicatorRect.left = rect.right + 1 + 2 * unit;
+			// 2 pixels at 100% for the separator
 
 		// Even when depressed we want the pop-up indicator background and
 		// separator to cover the area up to the top.
 		if ((flags & B_ACTIVATED) != 0)
-			indicatorRect.top--;
+			indicatorRect.top -= bevelWidth;
 
 		// draw the separator
 		rgb_color separatorBaseColor = base;
@@ -1751,23 +2275,17 @@ FlatControlLook::_DrawNonFlatButtonBackground(BView* view, BRect& rect,
 		// rgb_color separatorLightColor = tint_color(base, B_DARKEN_1_TINT);
 		rgb_color separatorShadowColor = tint_color(base, B_DARKEN_1_TINT);
 
-		view->BeginLineArray(2);
-
-		view->AddLine(BPoint(indicatorRect.left - 2, indicatorRect.top),
-			BPoint(indicatorRect.left - 2, indicatorRect.bottom),
-			separatorShadowColor);
-		view->AddLine(BPoint(indicatorRect.left - 1, indicatorRect.top),
-			BPoint(indicatorRect.left - 1, indicatorRect.bottom),
-			separatorShadowColor);
-
-		view->EndLineArray();
+		view->SetHighColor(separatorShadowColor);
+		view->FillRect(BRect(indicatorRect.left - 2 * unit, indicatorRect.top,
+			indicatorRect.left - 1, indicatorRect.bottom));
 
 		// draw background and pop-up marker
-		_DrawMenuFieldBackgroundInside(view, indicatorRect, updateRect, kRadius, rightTopRadius,
-			kRadius, rightBottomRadius, base, flags, 0);
+		_DrawMenuFieldBackgroundInside(view, indicatorRect, updateRect,
+			scaled(kRadius), rightTopRadius, scaled(kRadius),
+			rightBottomRadius, base, flags, 0);
 
 		if ((flags & B_ACTIVATED) != 0)
-			indicatorRect.top++;
+			indicatorRect.top += bevelWidth;
 
 		_DrawPopUpMarker(view, indicatorRect, ui_color(B_MENU_ITEM_TEXT_COLOR), flags);
 	}
@@ -1783,10 +2301,12 @@ FlatControlLook::_DrawPopUpMarker(BView* view, const BRect& rect,
 {
 	BPoint center(roundf((rect.left + rect.right) / 2.0),
 		roundf((rect.top + rect.bottom) / 2.0));
+	// its size at 100%, scaled
+	const float scale = std::max(1.0f, client_ui_scale());
 	BPoint triangle[3];
-	triangle[0] = center + BPoint(-2.5, -0.5);
-	triangle[1] = center + BPoint(2.5, -0.5);
-	triangle[2] = center + BPoint(0.0, 2.0);
+	triangle[0] = center + BPoint(-2.5 * scale, -0.5 * scale);
+	triangle[1] = center + BPoint(2.5 * scale, -0.5 * scale);
+	triangle[2] = center + BPoint(0.0, 2.0 * scale);
 
 	uint32 viewFlags = view->Flags();
 	view->SetFlags(viewFlags | B_SUBPIXEL_PRECISE);
@@ -1813,13 +2333,20 @@ FlatControlLook::_DrawMenuFieldBackgroundOutside(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// radii are given at 100%
+	leftTopRadius = scaled(leftTopRadius);
+	rightTopRadius = scaled(rightTopRadius);
+	leftBottomRadius = scaled(leftBottomRadius);
+	rightBottomRadius = scaled(rightBottomRadius);
+
 	if (popupIndicator) {
 		rgb_color indicatorColor;
 		if (base.IsDark())
 			indicatorColor = tint_color(base, 0.95);
 		else
 			indicatorColor = tint_color(base, 1.05);
-		const float indicatorWidth = ComposeSpacing(kButtonPopUpIndicatorWidth);
+		// its width at 100%, scaled
+		const float indicatorWidth = scaled(kButtonPopUpIndicatorWidth);
 		const float spacing = (indicatorWidth <= 11.0f) ? 1.0f : roundf(indicatorWidth / 11.0f);
 
 		BRect leftRect(rect);
@@ -1911,21 +2438,27 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 	BGradientLinear fillGradient;
 	_MakeButtonGradient(fillGradient, rect, indicatorBase, flags);
 
+	// the frame's lines (the frame line drawn again) and the bevel's at the
+	// scale
+	const int32 lineWidth = client_line_width(1);
+	const int32 frameWidth = client_line_width(0) + lineWidth;
+	const int32 bevelWidth = client_line_width(2);
+
 	// rounded corners
 
 	if ((borders & B_LEFT_BORDER) != 0 && (borders & B_TOP_BORDER) != 0
 		&& leftTopRadius > 0) {
 		// draw left top rounded corner
 		BRect leftTopCorner(floorf(rect.left), floorf(rect.top),
-			floorf(rect.left + leftTopRadius - 2.0),
-			floorf(rect.top + leftTopRadius - 2.0));
+			floorf(rect.left + leftTopRadius - frameWidth),
+			floorf(rect.top + leftTopRadius - frameWidth));
 		BRect cornerRect(leftTopCorner);
 
 		view->PushState();
 		view->ClipToRect(cornerRect);
 
 		BRect ellipseRect(leftTopCorner);
-		ellipseRect.InsetBy(-1.0, -1.0);
+		ellipseRect.InsetBy(-lineWidth, -lineWidth);
 		ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
 		ellipseRect.bottom = ellipseRect.top + ellipseRect.Height() * 2;
 
@@ -1934,8 +2467,8 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		view->FillEllipse(ellipseRect);
 
 		// draw the bevel and background
-		_DrawRoundCornerBackgroundLeftTop(view, leftTopCorner, updateRect,
-			bevelColor1, fillGradient);
+		draw_round_corner_background_left_top(view, leftTopCorner,
+			updateRect, bevelColor1, fillGradient, bevelWidth);
 
 		view->PopState();
 		view->ClipToInverseRect(cornerRect);
@@ -1944,16 +2477,16 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 	if ((borders & B_TOP_BORDER) != 0 && (borders & B_RIGHT_BORDER) != 0
 		&& rightTopRadius > 0) {
 		// draw right top rounded corner
-		BRect rightTopCorner(floorf(rect.right - rightTopRadius + 2.0),
+		BRect rightTopCorner(floorf(rect.right - rightTopRadius + frameWidth),
 			floorf(rect.top), floorf(rect.right),
-			floorf(rect.top + rightTopRadius - 2.0));
+			floorf(rect.top + rightTopRadius - frameWidth));
 		BRect cornerRect(rightTopCorner);
 
 		view->PushState();
 		view->ClipToRect(cornerRect);
 
 		BRect ellipseRect(rightTopCorner);
-		ellipseRect.InsetBy(-1.0, -1.0);
+		ellipseRect.InsetBy(-lineWidth, -lineWidth);
 		ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
 		ellipseRect.bottom = ellipseRect.top + ellipseRect.Height() * 2;
 
@@ -1971,8 +2504,8 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		}
 
 		// draw the bevel and background
-		_DrawRoundCornerBackgroundRightTop(view, rightTopCorner, updateRect,
-			bevelColor1, bevelColor3, fillGradient);
+		draw_round_corner_background_right_top(view, rightTopCorner,
+			updateRect, bevelColor1, bevelColor3, fillGradient, bevelWidth);
 
 		view->PopState();
 		view->ClipToInverseRect(cornerRect);
@@ -1982,8 +2515,8 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		&& leftBottomRadius > 0) {
 		// draw left bottom rounded corner
 		BRect leftBottomCorner(floorf(rect.left),
-			floorf(rect.bottom - leftBottomRadius + 2.0),
-			floorf(rect.left + leftBottomRadius - 2.0),
+			floorf(rect.bottom - leftBottomRadius + frameWidth),
+			floorf(rect.left + leftBottomRadius - frameWidth),
 			floorf(rect.bottom));
 		BRect cornerRect(leftBottomCorner);
 
@@ -1991,7 +2524,7 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		view->ClipToRect(cornerRect);
 
 		BRect ellipseRect(leftBottomCorner);
-		ellipseRect.InsetBy(-1.0, -1.0);
+		ellipseRect.InsetBy(-lineWidth, -lineWidth);
 		ellipseRect.right = ellipseRect.left + ellipseRect.Width() * 2;
 		ellipseRect.top = ellipseRect.bottom - ellipseRect.Height() * 2;
 
@@ -2009,8 +2542,8 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		}
 
 		// draw the bevel and background
-		_DrawRoundCornerBackgroundLeftBottom(view, leftBottomCorner,
-			updateRect, bevelColor2, bevelColor3, fillGradient);
+		draw_round_corner_background_left_bottom(view, leftBottomCorner,
+			updateRect, bevelColor2, bevelColor3, fillGradient, bevelWidth);
 
 		view->PopState();
 		view->ClipToInverseRect(cornerRect);
@@ -2019,8 +2552,8 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 	if ((borders & B_RIGHT_BORDER) != 0 && (borders & B_BOTTOM_BORDER) != 0
 		&& rightBottomRadius > 0) {
 		// draw right bottom rounded corner
-		BRect rightBottomCorner(floorf(rect.right - rightBottomRadius + 2.0),
-			floorf(rect.bottom - rightBottomRadius + 2.0), floorf(rect.right),
+		BRect rightBottomCorner(floorf(rect.right - rightBottomRadius + frameWidth),
+			floorf(rect.bottom - rightBottomRadius + frameWidth), floorf(rect.right),
 			floorf(rect.bottom));
 		BRect cornerRect(rightBottomCorner);
 
@@ -2028,7 +2561,7 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		view->ClipToRect(cornerRect);
 
 		BRect ellipseRect(rightBottomCorner);
-		ellipseRect.InsetBy(-1.0, -1.0);
+		ellipseRect.InsetBy(-lineWidth, -lineWidth);
 		ellipseRect.left = ellipseRect.right - ellipseRect.Width() * 2;
 		ellipseRect.top = ellipseRect.bottom - ellipseRect.Height() * 2;
 
@@ -2037,19 +2570,19 @@ FlatControlLook::_DrawMenuFieldBackgroundInside(BView* view, BRect& rect,
 		view->FillEllipse(ellipseRect);
 
 		// draw the bevel and background
-		_DrawRoundCornerBackgroundRightBottom(view, rightBottomCorner,
-			updateRect, bevelColor3, fillGradient);
+		draw_round_corner_background_right_bottom(view, rightBottomCorner,
+			updateRect, bevelColor3, fillGradient, bevelWidth);
 
 		view->PopState();
 		view->ClipToInverseRect(cornerRect);
 	}
 
 	// draw the bevel
-	_DrawFrame(view, rect,
+	draw_frame(view, rect,
 		bevelColor2, bevelColor1,
 		bevelColor3, bevelColor3,
 		cornerColor, cornerColor,
-		borders);
+		borders, bevelWidth);
 
 	// fill in the background
 	view->FillRect(rect, fillGradient);

@@ -22,6 +22,8 @@
 #include <View.h>
 
 #include "ExposeMarks.h"
+#include "MenuFieldFrame.h"
+#include "UIScale.h"
 
 
 namespace BPrivate {
@@ -168,29 +170,34 @@ grey(uint8 level)
 
 
 /*!	A rounded rectangle set row by row, so that its corners are crisp steps with
-	no colour fringes.
+	no colour fringes. The steps are those of \a radius at 100%, each pixel of
+	them a block \a unit pixels square.
 */
 static void
-fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color)
+fill_rounded(BView* view, BRect rect, float radius, const rgb_color& color,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
 	view->SetHighColor(color);
-	const int32 rows = (int32)std::min(radius, floorf((rect.Height() + 1) / 2));
+	const int32 rows = (int32)std::min(radius,
+		floorf((rect.Height() + 1) / (2 * unit)));
 	for (int32 row = 0; row < rows; row++) {
 		const float distance = radius - row - 0.5f;
-		const float inset = floorf(radius
+		const float inset = unit * floorf(radius
 			- sqrtf(std::max(radius * radius - distance * distance, 0.0f))
 			+ 0.5f);
-		view->FillRect(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		view->FillRect(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float top = rect.top + row * unit;
+		const float bottom = rect.bottom - row * unit;
+		view->FillRect(BRect(rect.left + inset, top, rect.right - inset,
+			top + unit - 1));
+		view->FillRect(BRect(rect.left + inset, bottom - unit + 1,
+			rect.right - inset, bottom));
 	}
-	if (rect.top + rows <= rect.bottom - rows) {
-		view->FillRect(BRect(rect.left, rect.top + rows, rect.right,
-			rect.bottom - rows));
+	if (rect.top + rows * unit <= rect.bottom - rows * unit) {
+		view->FillRect(BRect(rect.left, rect.top + rows * unit, rect.right,
+			rect.bottom - rows * unit));
 	}
 }
 
@@ -212,28 +219,49 @@ fill_ramp(BView* view, const BRect& rect, const rgb_color& from,
 }
 
 
-/*!	A ring with a ramp down it, with cut corners. What's inside is left for
-	whatever draws next.
+/*!	A ring with a ramp down it, with cut corners, a pixel wide at 100%: \a unit
+	pixels. What's inside is left for whatever draws next.
 */
 static void
-ramp_ring(BView* view, BRect rect, const rgb_color& top, const rgb_color& bottom)
+ramp_ring(BView* view, BRect rect, const rgb_color& top, const rgb_color& bottom,
+	float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
 
+	const float u = unit;
 	BGradientLinear gradient;
 	gradient.AddColor(top, 0);
 	gradient.AddColor(bottom, 255);
 	gradient.SetStart(rect.LeftTop());
 	gradient.SetEnd(rect.LeftBottom());
-	view->FillRect(BRect(rect.left + 1, rect.top, rect.right - 1, rect.top),
-		gradient);
-	view->FillRect(BRect(rect.left + 1, rect.bottom, rect.right - 1, rect.bottom),
-		gradient);
-	view->FillRect(BRect(rect.left, rect.top + 1, rect.left, rect.bottom - 1),
-		gradient);
-	view->FillRect(BRect(rect.right, rect.top + 1, rect.right, rect.bottom - 1),
-		gradient);
+	view->FillRect(BRect(rect.left + u, rect.top, rect.right - u,
+		rect.top + u - 1), gradient);
+	view->FillRect(BRect(rect.left + u, rect.bottom - u + 1, rect.right - u,
+		rect.bottom), gradient);
+	view->FillRect(BRect(rect.left, rect.top + u, rect.left + u - 1,
+		rect.bottom - u), gradient);
+	view->FillRect(BRect(rect.right - u + 1, rect.top + u, rect.right,
+		rect.bottom - u), gradient);
+}
+
+
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
+}
+
+
+/*!	How wide a scroll bar's edge is, a pixel at 100%: as wide as BScrollBar
+	keeps its buttons and thumb in from its edge, the scale rounded down.
+*/
+static float
+scroll_bar_line()
+{
+	return std::max(1.0f, floorf(client_ui_scale() + 0.001f));
 }
 
 
@@ -293,17 +321,32 @@ is_pressed(uint32 flags)
 
 /*!	A small arrow in rows of solid pixels, pointing down. */
 static void
-draw_down_arrow(BView* view, const BRect& area, const rgb_color& color)
+draw_down_arrow(BView* view, const BRect& area, const rgb_color& color,
+	float unit = 1)
 {
+	// each of its pixels unit pixels square, around the same middle
+	const float u = unit;
 	const float rows = 4;
-	const float centre = floorf((area.left + area.right) / 2);
-	const float top = floorf((area.top + area.bottom + 1 - rows) / 2);
+	const float centre = floorf((area.left + area.right + 1 - u) / 2);
+	const float top = floorf((area.top + area.bottom + 1 - rows * u) / 2);
 	view->SetHighColor(color);
 	for (int32 row = 0; row < rows; row++) {
-		const float half = rows - 1 - row;
-		view->FillRect(BRect(centre - half, top + row, centre + half + 1,
-			top + row));
+		const float half = (rows - 1 - row) * u;
+		view->FillRect(BRect(centre - half, top + row * u,
+			centre + half + 2 * u - 1, top + (row + 1) * u - 1));
 	}
+}
+
+
+/*!	A line from \a from to \a to, a pixel wide at 100%: \a unit lines, each
+	the next one \a step further on.
+*/
+static void
+stroke_lines(BView* view, BPoint from, BPoint to, BPoint step, float unit)
+{
+	for (int32 i = 0; i < (int32)unit; i++)
+		view->StrokeLine(from + BPoint(step.x * i, step.y * i),
+			to + BPoint(step.x * i, step.y * i));
 }
 
 
@@ -460,7 +503,11 @@ ExposeControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// the default button's rings fill what it grows by, 3 at 100%, each a
+	// pixel wide at 100%
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	const float unit = client_ui_unit();
+	const float inset = 2 * unit + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -472,47 +519,47 @@ ExposeControlLook::DrawButtonFrame(BView* view, BRect& rect,
 
 	// a frame that's been split carries its shape on past what's open
 	BRect shape(rect);
+	const float carry = kButtonRadius * unit;
 	if ((borders & B_LEFT_BORDER) == 0)
-		shape.left -= kButtonRadius;
+		shape.left -= carry;
 	if ((borders & B_RIGHT_BORDER) == 0)
-		shape.right += kButtonRadius;
+		shape.right += carry;
 	if ((borders & B_TOP_BORDER) == 0)
-		shape.top -= kButtonRadius;
+		shape.top -= carry;
 	if ((borders & B_BOTTOM_BORDER) == 0)
-		shape.bottom += kButtonRadius;
+		shape.bottom += carry;
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const bool pressed = is_pressed(flags);
 
 	if (is_light()) {
 		// the rim and the outline; the amber of a default button goes inside them
-		fill_rounded(view, shape, kButtonRadius + 1, kRim);
-		fill_rounded(view, shape.InsetByCopy(1, 1), kButtonRadius,
+		fill_rounded(view, shape, kButtonRadius + 1, kRim, unit);
+		fill_rounded(view, shape.InsetByCopy(unit, unit), kButtonRadius,
 			disabled ? mix(kLightPalette.buttonOutline, background, 0.5f)
-				: kLightPalette.buttonOutline);
-		fill_rounded(view, shape.InsetByCopy(2, 2), kButtonRadius - 1,
-			background);
-		if (isDefault) {
-			ramp_ring(view, shape.InsetByCopy(2, 2), kAmberOuterTop,
-				kAmberOuterBottom);
-			ramp_ring(view, shape.InsetByCopy(3, 3), kAmberInnerTop,
-				kAmberInnerBottom);
-			ramp_ring(view, shape.InsetByCopy(4, 4), kAmberInnerTop,
-				kAmberInnerBottom);
+				: kLightPalette.buttonOutline, unit);
+		fill_rounded(view, shape.InsetByCopy(2 * unit, 2 * unit),
+			kButtonRadius - 1, background, unit);
+		for (int32 i = 0; i < (int32)growth; i++) {
+			const bool outer = i < unit;
+			ramp_ring(view, shape.InsetByCopy(2 * unit + i, 2 * unit + i),
+				outer ? kAmberOuterTop : kAmberInnerTop,
+				outer ? kAmberOuterBottom : kAmberInnerBottom);
 		}
 	} else {
 		if (isDefault) {
-			fill_rounded(view, shape, kButtonRadius + 2, kDefaultLine);
-			fill_rounded(view, shape.InsetByCopy(1, 1), kButtonRadius + 1,
-				background);
-			fill_rounded(view, shape.InsetByCopy(2, 2), kButtonRadius + 1,
-				kDefaultLine);
-			shape.InsetBy(3, 3);
+			// a line, a gap and a line
+			fill_rounded(view, shape, kButtonRadius + 2, kDefaultLine, unit);
+			fill_rounded(view, shape.InsetByCopy(unit, unit), kButtonRadius + 1,
+				background, unit);
+			fill_rounded(view, shape.InsetByCopy(growth - unit, growth - unit),
+				kButtonRadius + 1, kDefaultLine, unit);
+			shape.InsetBy(growth, growth);
 		}
 
 		fill_rounded(view, shape, kButtonRadius, pressed ? kSlateOutline
 			: disabled ? mix(kDarkPalette.buttonOutline, background, 0.5f)
-				: kDarkPalette.buttonOutline);
+				: kDarkPalette.buttonOutline, unit);
 
 		rgb_color top = pressed ? kSlateLine : kLineTop;
 		rgb_color bottom = pressed ? kSlateLine : kLineBottom;
@@ -520,7 +567,7 @@ ExposeControlLook::DrawButtonFrame(BView* view, BRect& rect,
 			top = mix(top, background, 0.6f);
 			bottom = mix(bottom, background, 0.6f);
 		}
-		ramp_ring(view, shape.InsetByCopy(1, 1), top, bottom);
+		ramp_ring(view, shape.InsetByCopy(unit, unit), top, bottom, unit);
 	}
 
 	view->PopState();
@@ -534,8 +581,10 @@ ExposeControlLook::DrawButtonBackground(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders, orientation orientation)
 {
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(1, 1);
+		rect.InsetBy(u, u);
 		return;
 	}
 
@@ -553,11 +602,12 @@ ExposeControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		view->FillRect(rect);
 		if (is_light()) {
 			view->SetHighColor(kHeaderHighlight);
-			view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top));
+			view->FillRect(BRect(rect.left, rect.top, rect.right,
+				rect.top + u - 1));
 		}
 		view->SetHighColor(colors.headerLine);
 		view->FillRect(BRect(rect.left, rect.bottom + 1, rect.right,
-			rect.bottom + 1));
+			rect.bottom + u));
 		view->PopState();
 		return;
 	}
@@ -571,13 +621,13 @@ ExposeControlLook::DrawButtonBackground(BView* view, BRect& rect,
 			view->SetHighColor(kInnerPressed);
 			view->FillRect(rect);
 			view->SetHighColor(kPressedFill);
-			view->FillRect(rect.InsetByCopy(1, 1));
+			view->FillRect(rect.InsetByCopy(u, u));
 		} else if ((flags & B_DEFAULT_BUTTON) != 0) {
 			fill_soft(view, rect, hover, disabled);
 		} else {
 			ramp_ring(view, rect, hover ? kInnerHoverTop : kInnerTop,
-				hover ? kInnerHoverBottom : kInnerBottom);
-			fill_soft(view, rect.InsetByCopy(1, 1), hover, disabled);
+				hover ? kInnerHoverBottom : kInnerBottom, u);
+			fill_soft(view, rect.InsetByCopy(u, u), hover, disabled);
 		}
 	} else {
 		if (is_pressed(flags))
@@ -588,7 +638,7 @@ ExposeControlLook::DrawButtonBackground(BView* view, BRect& rect,
 
 	view->PopState();
 
-	rect.InsetBy(1, 1);
+	rect.InsetBy(u, u);
 }
 
 
@@ -603,8 +653,10 @@ ExposeControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 
 	view->PushState();
 	view->ClipToRect(area);
-	draw_down_arrow(view, BRect(area.right - kIndicatorWidth, area.top,
-		area.right, area.bottom), palette().arrow);
+	// the arrow's pixels a pixel square at 100%
+	const float u = client_ui_unit();
+	draw_down_arrow(view, BRect(area.right - kIndicatorWidth * u, area.top,
+		area.right, area.bottom), palette().arrow, u);
 	view->PopState();
 }
 
@@ -634,11 +686,14 @@ ExposeControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 		// the same grey as a window, with the artwork's two lines under it
 		view->SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
 		view->FillRect(rect);
+		// each a pixel high at 100%
+		const float u = client_ui_unit();
 		view->SetHighColor(kMenuBarHighlight);
-		view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
+		view->FillRect(BRect(rect.left, rect.bottom - u + 1, rect.right,
+			rect.bottom));
 		view->SetHighColor(kMenuBarLine);
-		view->FillRect(BRect(rect.left, rect.bottom - 1, rect.right,
-			rect.bottom - 1));
+		view->FillRect(BRect(rect.left, rect.bottom - 2 * u + 1, rect.right,
+			rect.bottom - u));
 		view->PopState();
 		return;
 	}
@@ -671,17 +726,18 @@ ExposeControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 		return;
 	}
 
-	// like a text field
+	// like a text field, its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->SetHighColor(background);
-		view->StrokeRect(rect);
+		stroke_rect(view, rect, u);
 		view->SetHighColor((flags & B_FOCUSED) != 0
 			? kLightPalette.editFocusLine : kLightPalette.editLine);
-		view->StrokeRect(rect.InsetByCopy(1, 1));
+		stroke_rect(view, rect.InsetByCopy(u, u), u);
 		view->PopState();
 	}
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * u, 2 * u);
 }
 
 
@@ -699,6 +755,17 @@ ExposeControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// the inner part of the field's frame, which the bar covers
+	BRect frame;
+	rgb_color background;
+	uint32 frameFlags;
+	if (menu_field_frame_in_bar(view, rect, flags, frame, background,
+			frameFlags)) {
+		DrawMenuFieldFrame(view, frame, updateRect, base, background,
+			frameFlags);
+		rect = frame;
+	}
+
 	if (light) {
 		view->SetHighColor(disabled ? grey(0xee) : kWhite);
 		view->FillRect(rect);
@@ -706,24 +773,23 @@ ExposeControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 		fill_glass(view, rect, (flags & B_HOVER) != 0, disabled);
 
 	if (popupIndicator) {
+		// its line and arrow's pixels a pixel square at 100%
+		const float u = client_ui_unit();
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth - 3;
+		indicator.left = indicator.right - (kIndicatorWidth + 3) * u;
 		if (light) {
 			// a small button of its own
 			fill_soft(view, indicator, (flags & B_HOVER) != 0, disabled);
 			view->SetHighColor(kLightPalette.editLine);
-			view->FillRect(BRect(indicator.left, rect.top, indicator.left,
-				rect.bottom));
-		} else {
+		} else
 			view->SetHighColor(kDarkPalette.buttonOutline);
-			view->FillRect(BRect(indicator.left, rect.top, indicator.left,
-				rect.bottom));
-		}
-		indicator.left++;
+		view->FillRect(BRect(indicator.left, rect.top, indicator.left + u - 1,
+			rect.bottom));
+		indicator.left += u;
 		const rgb_color& arrow = palette().arrow;
 		draw_down_arrow(view, indicator, disabled
-			? mix(arrow, ui_color(B_PANEL_BACKGROUND_COLOR), 0.5f) : arrow);
-		rect.right = indicator.left - 2;
+			? mix(arrow, ui_color(B_PANEL_BACKGROUND_COLOR), 0.5f) : arrow, u);
+		rect.right = indicator.left - 2 * u;
 	}
 
 	view->PopState();
@@ -761,25 +827,29 @@ ExposeControlLook::DrawMenuBackground(BView* view, BRect& rect,
 	view->SetHighColor(base);
 	view->FillRect(rect);
 
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->SetHighColor(palette().menuLine);
 	if ((borders & B_LEFT_BORDER) != 0)
-		view->FillRect(BRect(rect.left, rect.top, rect.left, rect.bottom));
+		view->FillRect(BRect(rect.left, rect.top, rect.left + u - 1, rect.bottom));
 	if ((borders & B_RIGHT_BORDER) != 0)
-		view->FillRect(BRect(rect.right, rect.top, rect.right, rect.bottom));
+		view->FillRect(BRect(rect.right - u + 1, rect.top, rect.right, rect.bottom));
 	if ((borders & B_TOP_BORDER) != 0)
-		view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top));
-	if ((borders & B_BOTTOM_BORDER) != 0)
-		view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
+		view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top + u - 1));
+	if ((borders & B_BOTTOM_BORDER) != 0) {
+		view->FillRect(BRect(rect.left, rect.bottom - u + 1, rect.right,
+			rect.bottom));
+	}
 	view->PopState();
 
 	if ((borders & B_LEFT_BORDER) != 0)
-		rect.left++;
+		rect.left += u;
 	if ((borders & B_RIGHT_BORDER) != 0)
-		rect.right--;
+		rect.right -= u;
 	if ((borders & B_TOP_BORDER) != 0)
-		rect.top++;
+		rect.top += u;
 	if ((borders & B_BOTTOM_BORDER) != 0)
-		rect.bottom--;
+		rect.bottom -= u;
 }
 
 
@@ -821,18 +891,21 @@ ExposeControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	const bool light = is_light();
 	const bool themed = barColor == ui_color(B_STATUS_BAR_COLOR);
-	BRect inside = rect.InsetByCopy(1, 1);
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
+	BRect inside = rect.InsetByCopy(u, u);
 
 	view->SetHighColor(light ? kLightPalette.editLine : kSlateOutline);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, u);
 	view->SetHighColor(light ? kWhite : kGutter);
 	view->FillRect(inside);
 	if (!light) {
 		view->SetHighColor(kGutterEdge);
-		view->FillRect(BRect(inside.left, inside.top, inside.right, inside.top));
+		view->FillRect(BRect(inside.left, inside.top, inside.right,
+			inside.top + u - 1));
 	}
 
-	if (progressPosition > rect.left + 1) {
+	if (progressPosition > rect.left + u) {
 		BRect bar(inside);
 		bar.right = std::min(progressPosition - 1, inside.right);
 		if (bar.IsValid()) {
@@ -846,13 +919,14 @@ ExposeControlLook::DrawStatusBar(BView* view, BRect& rect,
 				gradient.SetEnd(bar.LeftBottom());
 				view->FillRect(bar, gradient);
 				view->SetHighColor(themed ? kBarEdge : mix(barColor, kBlack, 0.2f));
-				view->StrokeRect(bar);
+				stroke_rect(view, bar, u);
 			} else {
 				fill_ramp(view, bar, mix(barColor, kWhite, 0.06f),
 					mix(barColor, kBlack, 0.06f));
 				view->SetHighColor(themed ? kBarLine
 					: mix(barColor, kWhite, 0.25f));
-				view->FillRect(BRect(bar.left, bar.top, bar.right, bar.top));
+				view->FillRect(BRect(bar.left, bar.top, bar.right,
+					bar.top + u - 1));
 			}
 		}
 	}
@@ -974,7 +1048,7 @@ ExposeControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(palette().buttonOutline);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, scroll_bar_line());
 	view->PopState();
 }
 
@@ -999,13 +1073,19 @@ ExposeControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	fill_ramp(view, rect, hover ? colors.thumbHoverLight : colors.thumbLight,
 		hover ? colors.thumbHoverDark : colors.thumbDark, across);
 	view->SetHighColor(colors.scrollEdge);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, scroll_bar_line());
 
-	// stepped, as in the artwork
+	// stepped, as in the artwork, each of its pixels a block u pixels
+	// square
+	const float u = client_ui_unit();
 	view->SetHighColor(disabled ? mix(colors.arrow, colors.thumbDark, 0.6f)
 		: colors.arrow);
-	const float centreX = floorf((rect.left + rect.right) / 2);
-	const float centreY = floorf((rect.top + rect.bottom) / 2);
+	const float centreX = floorf((rect.left + rect.right + 1 - u) / 2);
+	const float centreY = floorf((rect.top + rect.bottom + 1 - u) / 2);
+	auto block = [&](float x0, float y0, float x1, float y1) {
+		view->FillRect(BRect(centreX + x0 * u, centreY + y0 * u,
+			centreX + x1 * u + u - 1, centreY + y1 * u + u - 1));
+	};
 	const int32 steps = 4;
 	for (int32 step = 0; step < steps; step++) {
 		// how far from the arrow's tip, and how wide there
@@ -1013,20 +1093,16 @@ ExposeControlLook::DrawScrollBarButton(BView* view, BRect rect,
 		const float half = step;
 		switch (direction) {
 			case BControlLook::B_UP_ARROW:
-				view->FillRect(BRect(centreX - half, centreY + at,
-					centreX + half + 1, centreY + at));
+				block(-half, at, half + 1, at);
 				break;
 			case BControlLook::B_DOWN_ARROW:
-				view->FillRect(BRect(centreX - half, centreY - at + 1,
-					centreX + half + 1, centreY - at + 1));
+				block(-half, -at + 1, half + 1, -at + 1);
 				break;
 			case BControlLook::B_LEFT_ARROW:
-				view->FillRect(BRect(centreX + at, centreY - half,
-					centreX + at, centreY + half + 1));
+				block(at, -half, at, half + 1);
 				break;
 			case BControlLook::B_RIGHT_ARROW:
-				view->FillRect(BRect(centreX - at + 1, centreY - half,
-					centreX - at + 1, centreY + half + 1));
+				block(-at + 1, -half, -at + 1, half + 1);
 				break;
 		}
 	}
@@ -1094,11 +1170,13 @@ ExposeControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 			hover ? colors.thumbHoverDark : colors.thumbDark, across);
 	}
 
+	// its lines a pixel wide at 100%
+	const float line = scroll_bar_line();
 	view->SetHighColor(colors.scrollEdge);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, line);
 	if (is_light()) {
 		view->SetHighColor(kWhite);
-		view->StrokeRect(rect.InsetByCopy(1, 1));
+		stroke_rect(view, rect.InsetByCopy(line, line), line);
 	}
 
 	view->PopState();
@@ -1121,19 +1199,22 @@ ExposeControlLook::DrawSliderBar(BView* view, BRect rect,
 	view->PushState();
 
 	// a thin groove in the middle of what it's given, three pixels across
+	// at 100%
+	const float u = client_ui_unit();
 	BRect bar(rect);
 	if (orientation == B_HORIZONTAL) {
-		bar.top = floorf((rect.top + rect.bottom) / 2) - 1;
-		bar.bottom = bar.top + 2;
+		bar.top = floorf((rect.top + rect.bottom) / 2) - u;
+		bar.bottom = bar.top + 3 * u - 1;
 	} else {
-		bar.left = floorf((rect.left + rect.right) / 2) - 1;
-		bar.right = bar.left + 2;
+		bar.left = floorf((rect.left + rect.right) / 2) - u;
+		bar.right = bar.left + 3 * u - 1;
 	}
 
 	view->SetHighColor(colors.sliderLine);
-	view->StrokeRect(bar);
+	for (int32 i = 0; i < (int32)u; i++)
+		view->StrokeRect(bar.InsetByCopy(i, i));
 	view->SetHighColor(fillColor == base ? colors.sliderFill : fillColor);
-	view->FillRect(bar.InsetByCopy(1, 1));
+	view->FillRect(bar.InsetByCopy(u, u));
 
 	view->PopState();
 }
@@ -1160,10 +1241,13 @@ ExposeControlLook::DrawSliderThumb(BView* view, BRect& rect,
 		return;
 	}
 
+	// its lines a pixel wide at 100%, and its corners as much rounder
+	const float u = client_ui_unit();
 	view->PushState();
-	fill_rounded(view, rect, 3, kThumbOutline);
-	fill_rounded(view, rect.InsetByCopy(1, 1), 2, kThumbLine);
-	fill_rounded(view, rect.InsetByCopy(3, 3), 1, hover ? kThumbHover : kThumb);
+	fill_rounded(view, rect, 3 * u, kThumbOutline);
+	fill_rounded(view, rect.InsetByCopy(u, u), 2 * u, kThumbLine);
+	fill_rounded(view, rect.InsetByCopy(3 * u, 3 * u), u,
+		hover ? kThumbHover : kThumb);
 	view->PopState();
 }
 
@@ -1176,8 +1260,10 @@ ExposeControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * u, 2 * u);
 		return;
 	}
 
@@ -1192,13 +1278,13 @@ ExposeControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 		line = mix(line, base, 0.6f);
 
 	view->SetHighColor(base);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, u);
 	view->SetHighColor(line);
-	view->StrokeRect(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect.InsetByCopy(u, u), u);
 
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * u, 2 * u);
 }
 
 
@@ -1214,12 +1300,14 @@ ExposeControlLook::DrawGroupFrame(BView* view, BRect& rect,
 		return;
 	}
 
+	// its line a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
-	fill_rounded(view, rect, 3, palette().groupLine);
-	fill_rounded(view, rect.InsetByCopy(1, 1), 2, base);
+	fill_rounded(view, rect, 3, palette().groupLine, u);
+	fill_rounded(view, rect.InsetByCopy(u, u), 2, base, u);
 	view->PopState();
 
-	rect.InsetBy(3, 3);
+	rect.InsetBy(3 * u, 3 * u);
 }
 
 
@@ -1249,8 +1337,10 @@ ExposeControlLook::DrawTabFrame(BView* view, BRect& rect,
 	view->FillRect(rect);
 
 	if (borderStyle != B_NO_BORDER) {
+		// a pixel high at 100%
 		view->SetHighColor(palette().tabPageLine);
-		view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+		stroke_lines(view, rect.LeftBottom(), rect.RightBottom(),
+			BPoint(0, -1), client_ui_unit());
 	}
 	view->PopState();
 }
@@ -1277,33 +1367,40 @@ ExposeControlLook::DrawActiveTab(BView* view, BRect& rect,
 		return;
 
 	const Palette& colors = palette();
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 
 	view->PushState();
 	if (is_light()) {
 		// white, under an orange line and an amber one
 		fill_ramp(view, rect, kWhite, grey(0xf3));
 		view->SetHighColor(colors.tabPageLine);
-		view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
-		view->StrokeLine(rect.RightTop(), rect.RightBottom());
+		stroke_lines(view, rect.LeftTop(), rect.LeftBottom(), BPoint(1, 0), u);
+		stroke_lines(view, rect.RightTop(), rect.RightBottom(), BPoint(-1, 0),
+			u);
 		view->SetHighColor(colors.activeTabLine);
-		view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top));
+		view->FillRect(BRect(rect.left, rect.top, rect.right,
+			rect.top + u - 1));
 		view->SetHighColor(kTabTopAmber);
-		view->FillRect(BRect(rect.left, rect.top + 1, rect.right, rect.top + 2));
+		view->FillRect(BRect(rect.left, rect.top + u, rect.right,
+			rect.top + 3 * u - 1));
 	} else {
 		view->SetHighColor(kActiveTab);
 		view->FillRect(rect);
 		view->SetHighColor(colors.activeTabLine);
-		view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top + 1));
+		view->FillRect(BRect(rect.left, rect.top, rect.right,
+			rect.top + 2 * u - 1));
 		view->SetHighColor(colors.tabPageLine);
-		view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
-		view->StrokeLine(rect.RightTop(), rect.RightBottom());
+		stroke_lines(view, rect.LeftTop(), rect.LeftBottom(), BPoint(1, 0), u);
+		stroke_lines(view, rect.RightTop(), rect.RightBottom(), BPoint(-1, 0),
+			u);
 	}
 	view->PopState();
 
-	rect.left += 3;
-	rect.right -= 3;
-	rect.top += 3;
-	rect.bottom -= 1;
+	rect.left += 3 * u;
+	rect.right -= 3 * u;
+	rect.top += 3 * u;
+	rect.bottom -= u;
 }
 
 
@@ -1328,6 +1425,8 @@ ExposeControlLook::DrawInactiveTab(BView* view, BRect& rect,
 		return;
 
 	const Palette& colors = palette();
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 
 	view->PushState();
 
@@ -1335,27 +1434,31 @@ ExposeControlLook::DrawInactiveTab(BView* view, BRect& rect,
 	view->SetHighColor(base);
 	view->FillRect(rect);
 	BRect shape(rect);
-	shape.top += 3;
+	shape.top += 3 * u;
 	if (is_light()) {
 		fill_ramp(view, shape, grey(0xf2), grey(0xcc));
 		view->SetHighColor(colors.inactiveTabLine);
-		view->StrokeLine(shape.LeftTop(), shape.LeftBottom());
-		view->StrokeLine(shape.RightTop(), shape.RightBottom());
+		stroke_lines(view, shape.LeftTop(), shape.LeftBottom(), BPoint(1, 0),
+			u);
+		stroke_lines(view, shape.RightTop(), shape.RightBottom(),
+			BPoint(-1, 0), u);
 	} else {
 		view->SetHighColor(kInactiveTab);
 		view->FillRect(shape);
 	}
 	view->SetHighColor(colors.inactiveTabLine);
-	view->FillRect(BRect(shape.left, shape.top, shape.right, shape.top));
+	view->FillRect(BRect(shape.left, shape.top, shape.right,
+		shape.top + u - 1));
 	view->SetHighColor(colors.tabPageLine);
-	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	stroke_lines(view, rect.LeftBottom(), rect.RightBottom(), BPoint(0, -1),
+		u);
 
 	view->PopState();
 
-	rect.left += 2;
-	rect.right -= 2;
-	rect.top += 4;
-	rect.bottom -= 2;
+	rect.left += 2 * u;
+	rect.right -= 2 * u;
+	rect.top += 4 * u;
+	rect.bottom -= 2 * u;
 }
 
 

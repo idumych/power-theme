@@ -30,6 +30,9 @@
 #include <TabView.h>
 #include <View.h>
 
+#include "MenuFieldFrame.h"
+#include "UIScale.h"
+
 
 namespace BPrivate {
 
@@ -165,12 +168,14 @@ inset_by_borders(BRect& rect, float inset, uint32 borders)
 /*!	A one pixel bevel: \a topLeft along the top and left, \a bottomRight
 	along the bottom and right, which own the two corners they share with
 	the others. Only \a borders are drawn, and \a rect is inset past them.
+	Each pixel of it is a block \a unit pixels square.
 */
 static void
 draw_bevel(BView* view, BRect& rect, const rgb_color& topLeft,
-	const rgb_color& bottomRight, uint32 borders = BControlLook::B_ALL_BORDERS)
+	const rgb_color& bottomRight, uint32 borders = BControlLook::B_ALL_BORDERS,
+	float unit = 1)
 {
-	if (!rect.IsValid())
+	if (!rect.IsValid() || unit < 1)
 		return;
 
 	const bool left = (borders & BControlLook::B_LEFT_BORDER) != 0;
@@ -178,32 +183,38 @@ draw_bevel(BView* view, BRect& rect, const rgb_color& topLeft,
 	const bool right = (borders & BControlLook::B_RIGHT_BORDER) != 0;
 	const bool bottom = (borders & BControlLook::B_BOTTOM_BORDER) != 0;
 
-	view->BeginLineArray(4);
+	const PixelGrid g(rect, unit);
+	view->PushState();
+	view->SetHighColor(topLeft);
 	if (top) {
-		view->AddLine(rect.LeftTop(),
-			BPoint(right ? rect.right - 1 : rect.right, rect.top), topLeft);
+		view->FillRect(BRect(g.Left(0), g.Top(0),
+			right ? g.Right(1) : g.Right(0), g.TopEnd(0)));
 	}
 	if (left) {
-		view->AddLine(rect.LeftTop(),
-			BPoint(rect.left, bottom ? rect.bottom - 1 : rect.bottom), topLeft);
+		view->FillRect(BRect(g.Left(0), g.Top(0), g.LeftEnd(0),
+			bottom ? g.Bottom(1) : g.Bottom(0)));
 	}
+	view->SetHighColor(bottomRight);
 	if (right)
-		view->AddLine(rect.RightTop(), rect.RightBottom(), bottomRight);
-	if (bottom)
-		view->AddLine(rect.LeftBottom(), rect.RightBottom(), bottomRight);
-	view->EndLineArray();
+		view->FillRect(BRect(g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0)));
+	if (bottom) {
+		view->FillRect(BRect(g.Left(0), g.BottomStart(0), g.Right(0),
+			g.Bottom(0)));
+	}
+	view->PopState();
 
-	inset_by_borders(rect, 1, borders);
+	inset_by_borders(rect, unit, borders);
 }
 
 
 //! A push button's bevel: white and dark grey outside, face and grey inside.
 static void
 draw_raised(BView* view, BRect& rect, const rgb_color& face,
-	uint32 borders = BControlLook::B_ALL_BORDERS)
+	uint32 borders = BControlLook::B_ALL_BORDERS, float unit = 1)
 {
-	draw_bevel(view, rect, highlight_color(), dark_shadow_color(), borders);
-	draw_bevel(view, rect, face, shadow_color(), borders);
+	draw_bevel(view, rect, highlight_color(), dark_shadow_color(), borders,
+		unit);
+	draw_bevel(view, rect, face, shadow_color(), borders, unit);
 }
 
 
@@ -212,24 +223,87 @@ draw_raised(BView* view, BRect& rect, const rgb_color& face,
 */
 static void
 draw_raised_window(BView* view, BRect& rect, const rgb_color& face,
-	uint32 borders = BControlLook::B_ALL_BORDERS)
+	uint32 borders = BControlLook::B_ALL_BORDERS, float unit = 1)
 {
-	draw_bevel(view, rect, face, dark_shadow_color(), borders);
-	draw_bevel(view, rect, highlight_color(), shadow_color(), borders);
+	draw_bevel(view, rect, face, dark_shadow_color(), borders, unit);
+	draw_bevel(view, rect, highlight_color(), shadow_color(), borders, unit);
 }
 
 
 //! A field's sunken bevel: grey and white outside, dark grey and face inside.
 static void
 draw_sunken(BView* view, BRect& rect, const rgb_color& face,
-	uint32 borders = BControlLook::B_ALL_BORDERS)
+	uint32 borders = BControlLook::B_ALL_BORDERS, float unit = 1)
 {
-	draw_bevel(view, rect, shadow_color(), highlight_color(), borders);
-	draw_bevel(view, rect, dark_shadow_color(), face, borders);
+	draw_bevel(view, rect, shadow_color(), highlight_color(), borders, unit);
+	draw_bevel(view, rect, dark_shadow_color(), face, borders, unit);
 }
 
 
 //! Windows' dotted focus rectangle: every other pixel.
+/*!	Draws a 100% pixel drawing at the scale: each of its pixels a block
+	\a unit pixels square, the drawing's (0, 0) at \a origin.
+*/
+class BlockPainter {
+public:
+	BlockPainter(BView* view, const BPoint& origin, float unit)
+		:
+		fView(view),
+		fOrigin(origin),
+		fUnit(unit)
+	{
+	}
+
+	//!	Where the drawing's pixels in \a rect cover.
+	BRect Map(const BRect& rect) const
+	{
+		return BRect(fOrigin.x + rect.left * fUnit,
+			fOrigin.y + rect.top * fUnit,
+			fOrigin.x + rect.right * fUnit + fUnit - 1,
+			fOrigin.y + rect.bottom * fUnit + fUnit - 1);
+	}
+
+	void Rect(const BRect& rect, const rgb_color& color) const
+	{
+		if (!rect.IsValid())
+			return;
+		fView->SetHighColor(color);
+		fView->FillRect(Map(rect));
+	}
+
+	/*!	A line from \a from to \a to, both included: across, down or at
+		45 degrees, as the pixels a one pixel line between them sets. At
+		100% it is the view's own line, as it always was.
+	*/
+	void Line(const BPoint& from, const BPoint& to,
+		const rgb_color& color) const
+	{
+		if (fUnit <= 1) {
+			fView->SetHighColor(color);
+			fView->StrokeLine(from + fOrigin, to + fOrigin);
+			return;
+		}
+
+		const float dx = to.x - from.x;
+		const float dy = to.y - from.y;
+		const int32 steps = (int32)roundf(std::max(fabsf(dx), fabsf(dy)));
+		const float stepX = steps > 0 ? dx / steps : 0;
+		const float stepY = steps > 0 ? dy / steps : 0;
+		fView->SetHighColor(color);
+		for (int32 i = 0; i <= steps; i++) {
+			const float x = roundf(from.x + i * stepX);
+			const float y = roundf(from.y + i * stepY);
+			fView->FillRect(Map(BRect(x, y, x, y)));
+		}
+	}
+
+private:
+	BView*	fView;
+	BPoint	fOrigin;
+	float	fUnit;
+};
+
+
 static void
 draw_focus_rect(BView* view, BRect rect, const rgb_color& color)
 {
@@ -239,7 +313,24 @@ draw_focus_rect(BView* view, BRect rect, const rgb_color& color)
 	view->PushState();
 	view->SetHighColor(color);
 	view->SetDrawingMode(B_OP_OVER);
-	view->StrokeRect(rect, B_MIXED_COLORS);
+	const float unit = client_ui_unit();
+	if (unit <= 1)
+		view->StrokeRect(rect, B_MIXED_COLORS);
+	else {
+		// every other block of the scale's whole pixels, as at 100%
+		const PixelGrid g(rect, unit);
+		for (float x = rect.left; x + unit - 1 <= rect.right; x += 2 * unit) {
+			view->FillRect(BRect(x, g.Top(0), x + unit - 1, g.TopEnd(0)));
+			view->FillRect(BRect(x, g.BottomStart(0), x + unit - 1,
+				g.Bottom(0)));
+		}
+		for (float y = rect.top + 2 * unit; y + unit - 1 <= rect.bottom;
+				y += 2 * unit) {
+			view->FillRect(BRect(g.Left(0), y, g.LeftEnd(0), y + unit - 1));
+			view->FillRect(BRect(g.RightStart(0), y, g.Right(0),
+				y + unit - 1));
+		}
+	}
 	view->PopState();
 }
 
@@ -252,50 +343,58 @@ fill_pixel(BView* view, float x, float y, float size)
 
 
 /*!	A solid arrow, set pixel by pixel: rows of 7, 5, 3 and 1 pixels for a
-	scroll bar's 16 pixel button, larger in larger rects.
+	scroll bar's 16 pixel button, larger in larger rects. Its pixels are
+	blocks of the scale's whole pixels, and \a depth, if given, is in them.
 */
 static void
 draw_arrow(BView* view, BRect rect, uint32 direction, const rgb_color& color,
 	int32 depth = 0)
 {
+	const int32 unit = (int32)client_ui_unit();
 	const bool horizontal = direction == BControlLook::B_LEFT_ARROW
 		|| direction == BControlLook::B_RIGHT_ARROW;
-	const float across = (horizontal ? rect.Height() : rect.Width()) + 1;
-	const float along = (horizontal ? rect.Width() : rect.Height()) + 1;
+	// the rect's size in the 100% drawing's pixels
+	const float across = floorf(((horizontal ? rect.Height() : rect.Width())
+		+ 1) / unit);
+	const float along = floorf(((horizontal ? rect.Width() : rect.Height())
+		+ 1) / unit);
 
 	if (depth <= 0) {
 		depth = (int32)std::max(2.0f,
 			std::min(floorf((across + 2) / 4), along));
 	}
 
+	// where the middle row's block starts, and the first row
 	const int32 centerAcross = (int32)floorf(horizontal
-		? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2);
+		? (rect.top + rect.bottom + 1 - unit) / 2
+		: (rect.left + rect.right + 1 - unit) / 2);
 	const int32 startAlong = (int32)floorf(horizontal
-		? (rect.left + rect.right) / 2 : (rect.top + rect.bottom) / 2)
-		- depth / 2;
+		? (rect.left + rect.right + 1 - unit) / 2
+		: (rect.top + rect.bottom + 1 - unit) / 2)
+		- depth / 2 * unit;
 
 	view->PushState();
 	view->SetHighColor(color);
 	view->SetDrawingMode(B_OP_COPY);
 	for (int32 i = 0; i < depth; i++) {
 		// i counts from the arrow's base to its point
-		const int32 half = depth - 1 - i;
+		const int32 half = (depth - 1 - i) * unit;
 		int32 position;
 		switch (direction) {
 			case BControlLook::B_UP_ARROW:
 			case BControlLook::B_LEFT_ARROW:
-				position = startAlong + depth - 1 - i;
+				position = startAlong + (depth - 1 - i) * unit;
 				break;
 			default:
-				position = startAlong + i;
+				position = startAlong + i * unit;
 				break;
 		}
 		if (horizontal) {
-			view->FillRect(BRect(position, centerAcross - half, position,
-				centerAcross + half));
+			view->FillRect(BRect(position, centerAcross - half,
+				position + unit - 1, centerAcross + half + unit - 1));
 		} else {
 			view->FillRect(BRect(centerAcross - half, position,
-				centerAcross + half, position));
+				centerAcross + half + unit - 1, position + unit - 1));
 		}
 	}
 	view->PopState();
@@ -308,7 +407,9 @@ draw_control_arrow(BView* view, BRect rect, uint32 direction,
 	const rgb_color& color, bool disabled, int32 depth = 0)
 {
 	if (disabled) {
-		draw_arrow(view, rect.OffsetByCopy(1, 1), direction, highlight_color(), depth);
+		const float unit = client_ui_unit();
+		draw_arrow(view, rect.OffsetByCopy(unit, unit), direction,
+			highlight_color(), depth);
 		draw_arrow(view, rect, direction, shadow_color(), depth);
 	} else
 		draw_arrow(view, rect, direction, color, depth);
@@ -424,10 +525,12 @@ ReactionaryControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
-	// a drop-down list: a sunken field round the menu bar
+	// a drop-down list: a sunken field round the menu bar, its lines a
+	// pixel wide at 100%
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
-	draw_sunken(view, rect, solid(background, view), borders);
+	draw_sunken(view, rect, solid(background, view), borders,
+		client_ui_unit());
 }
 
 
@@ -525,8 +628,10 @@ ReactionaryControlLook::DrawMenuBackground(BView* view, BRect& rect,
 
 	// Menus are raised like windows, in two pixels: the window decorator
 	// draws the outer one round the menu's window, this is the inner one.
+	// Both are a pixel wide at 100%.
 	view->PushState();
-	draw_bevel(view, rect, highlight_color(), shadow_color(), borders);
+	draw_bevel(view, rect, highlight_color(), shadow_color(), borders,
+		client_ui_unit());
 	view->SetHighColor(base);
 	view->FillRect(rect);
 	view->PopState();
@@ -548,7 +653,8 @@ ReactionaryControlLook::DrawMenuItemBackground(BView* view, BRect& rect,
 		// so they are set to the menu's normal ones on purpose.
 		const rgb_color face = ui_color(B_MENU_BACKGROUND_COLOR);
 		BRect inner(rect);
-		draw_bevel(view, inner, shadow_color(), highlight_color());
+		draw_bevel(view, inner, shadow_color(), highlight_color(),
+			B_ALL_BORDERS, client_ui_unit());
 		view->SetHighColor(face);
 		view->FillRect(inner);
 		view->SetLowColor(face);
@@ -560,8 +666,9 @@ ReactionaryControlLook::DrawMenuItemBackground(BView* view, BRect& rect,
 	view->PushState();
 	BRect bar(rect);
 	BRect bounds(view->Bounds());
-	bar.left = std::max(bar.left, bounds.left + 2);
-	bar.right = std::min(bar.right, bounds.right - 2);
+	const float unit = client_ui_unit();
+	bar.left = std::max(bar.left, bounds.left + 2 * unit);
+	bar.right = std::min(bar.right, bounds.right - 2 * unit);
 	view->SetHighColor(base);
 	view->FillRect(bar);
 	view->PopState();
@@ -581,16 +688,20 @@ ReactionaryControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	// Windows' progress bar: a thin sunken edge, and blocks of the bar
 	// colour with gaps of the face colour between them.
+	// each line, the blocks' gaps and the space round them a pixel wide or
+	// two at 100%
+	const float unit = client_ui_unit();
 	view->PushState();
-	draw_bevel(view, rect, shadow_color(), highlight_color());
+	draw_bevel(view, rect, shadow_color(), highlight_color(), B_ALL_BORDERS,
+		unit);
 	view->SetHighColor(base);
 	view->FillRect(rect);
 
-	BRect inner = rect.InsetByCopy(1, 1);
+	BRect inner = rect.InsetByCopy(unit, unit);
 	if (inner.IsValid() && progressPosition > inner.left) {
 		const float height = inner.Height() + 1;
-		const float block = std::max(3.0f, floorf(height * 2 / 3));
-		const float gap = height >= 12 ? 2 : 1;
+		const float block = std::max(3 * unit, floorf(height * 2 / 3));
+		const float gap = (height >= 12 * unit ? 2 : 1) * unit;
 		view->SetHighColor(barColor);
 		view->ClipToRect(BRect(inner.left, inner.top,
 			std::min(inner.right, progressPosition - 1), inner.bottom));
@@ -615,7 +726,8 @@ ReactionaryControlLook::DrawCheckBox(BView* view, BRect& rect,
 	const bool clicked = (flags & B_CLICKED) != 0;
 
 	view->PushState();
-	draw_sunken(view, rect, face_color());
+	// the bevel's lines a pixel wide at 100%
+	draw_sunken(view, rect, face_color(), B_ALL_BORDERS, client_ui_unit());
 	view->SetHighColor(disabled || clicked ? face_color() : field_color());
 	view->FillRect(rect);
 
@@ -674,8 +786,10 @@ ReactionaryControlLook::DrawRadioButton(BView* view, BRect& rect,
 		}
 	}
 
+	// at least a block of the scale's whole pixels, so that it isn't drawn
+	// at 100% inside a rect a little short of twice the size
 	const float size = std::min(rect.Width(), rect.Height()) + 1;
-	const float pixel = std::max(1.0f, floorf(size / 12));
+	const float pixel = std::max(client_ui_unit(), floorf(size / 12));
 	const BPoint origin(
 		rect.left + floorf((rect.Width() + 1 - 12 * pixel) / 2),
 		rect.top + floorf((rect.Height() + 1 - 12 * pixel) / 2));
@@ -754,15 +868,21 @@ ReactionaryControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 			bottom = fancy ? base : shadow_color();
 	}
 
+	// as wide as the border the scroll bar leaves for it
+	const float width = client_line_width(0);
 	view->PushState();
-	view->BeginLineArray(4);
-	view->AddLine(rect.LeftTop(), rect.RightTop(), top);
-	view->AddLine(rect.LeftBottom(), rect.RightBottom(), bottom);
-	view->AddLine(BPoint(rect.left, rect.top + 1),
-		BPoint(rect.left, rect.bottom - 1), left);
-	view->AddLine(BPoint(rect.right, rect.top + 1),
-		BPoint(rect.right, rect.bottom - 1), right);
-	view->EndLineArray();
+	view->SetHighColor(top);
+	view->FillRect(BRect(rect.left, rect.top, rect.right,
+		rect.top + width - 1));
+	view->SetHighColor(bottom);
+	view->FillRect(BRect(rect.left, rect.bottom - width + 1, rect.right,
+		rect.bottom));
+	view->SetHighColor(left);
+	view->FillRect(BRect(rect.left, rect.top + width,
+		rect.left + width - 1, rect.bottom - width));
+	view->SetHighColor(right);
+	view->FillRect(BRect(rect.right - width + 1, rect.top + width,
+		rect.right, rect.bottom - width));
 	view->PopState();
 }
 
@@ -778,20 +898,21 @@ ReactionaryControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
+	// the edges' lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect inner(rect);
 	if (down) {
 		// pressed: flat, with a grey edge, and the arrow moves
-		view->SetHighColor(shadow_color());
-		view->StrokeRect(inner);
-		inner.InsetBy(1, 1);
+		draw_bevel(view, inner, shadow_color(), shadow_color(), B_ALL_BORDERS,
+			unit);
 	} else
-		draw_raised_window(view, inner, base);
+		draw_raised_window(view, inner, base, B_ALL_BORDERS, unit);
 	view->SetHighColor(base);
 	view->FillRect(inner);
 
 	BRect arrow(rect);
 	if (down)
-		arrow.OffsetBy(1, 1);
+		arrow.OffsetBy(unit, unit);
 	draw_control_arrow(view, arrow, direction, text,
 		(flags & B_DISABLED) != 0);
 
@@ -819,12 +940,29 @@ ReactionaryControlLook::DrawScrollBarBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	// the track: white and face pixels in a checkerboard
+	// the track: white and face pixels in a checkerboard, its squares
+	// blocks of the scale's whole pixels
 	view->PushState();
 	view->SetDrawingMode(B_OP_COPY);
 	view->SetHighColor(highlight_color());
 	view->SetLowColor(base);
-	view->FillRect(rect, B_MIXED_COLORS);
+	const float unit = client_ui_unit();
+	if (unit <= 1)
+		view->FillRect(rect, B_MIXED_COLORS);
+	else {
+		view->FillRect(rect, B_SOLID_LOW);
+		view->ClipToRect(rect);
+		// B_MIXED_COLORS has the high colour where x + y is even
+		const float left = floorf(rect.left / unit) * unit;
+		const float top = floorf(rect.top / unit) * unit;
+		for (float y = top; y <= rect.bottom; y += unit) {
+			const int32 row = (int32)(y / unit);
+			for (float x = left + ((row + (int32)(left / unit)) & 1) * unit;
+					x <= rect.right; x += 2 * unit) {
+				view->FillRect(BRect(x, y, x + unit - 1, y + unit - 1));
+			}
+		}
+	}
 	view->PopState();
 }
 
@@ -846,7 +984,7 @@ ReactionaryControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 
 	view->PushState();
 	BRect inner(rect);
-	draw_raised_window(view, inner, base);
+	draw_raised_window(view, inner, base, B_ALL_BORDERS, client_ui_unit());
 	view->SetHighColor(base);
 	view->FillRect(inner);
 	view->PopState();
@@ -866,11 +1004,17 @@ ReactionaryControlLook::DrawScrollViewFrame(BView* view, BRect& rect,
 	if (verticalScrollBarFrame.IsValid())
 		scrollCorner.top = verticalScrollBarFrame.bottom + 1;
 
+	// in the room BScrollView leaves for the border
 	view->PushState();
-	if (borderStyle == B_FANCY_BORDER)
-		draw_sunken(view, rect, base, borders);
-	else if (borderStyle == B_PLAIN_BORDER)
-		draw_bevel(view, rect, shadow_color(), shadow_color(), borders);
+	if (borderStyle == B_FANCY_BORDER) {
+		draw_bevel(view, rect, shadow_color(), highlight_color(), borders,
+			client_line_width(0));
+		draw_bevel(view, rect, dark_shadow_color(), base, borders,
+			client_line_width(1));
+	} else if (borderStyle == B_PLAIN_BORDER) {
+		draw_bevel(view, rect, shadow_color(), shadow_color(), borders,
+			client_line_width(0));
+	}
 
 	if (horizontalScrollBarFrame.IsValid() && verticalScrollBarFrame.IsValid()
 		&& scrollCorner.IsValid()) {
@@ -929,19 +1073,20 @@ ReactionaryControlLook::DrawSliderBar(BView* view, BRect rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	// a sunken channel, four pixels deep as on Windows
+	// a sunken channel, four pixels deep as on Windows at 100%
+	const float unit = client_ui_unit();
 	if (orientation == B_HORIZONTAL) {
 		const float middle = floorf((rect.top + rect.bottom) / 2);
-		rect.top = middle - 1;
-		rect.bottom = middle + 2;
+		rect.top = middle + 1 - 2 * unit;
+		rect.bottom = middle + 2 * unit;
 	} else {
 		const float middle = floorf((rect.left + rect.right) / 2);
-		rect.left = middle - 1;
-		rect.right = middle + 2;
+		rect.left = middle + 1 - 2 * unit;
+		rect.right = middle + 2 * unit;
 	}
 
 	view->PushState();
-	draw_sunken(view, rect, face_color());
+	draw_sunken(view, rect, face_color(), B_ALL_BORDERS, unit);
 	view->SetHighColor(fillColor);
 	view->FillRect(rect);
 	view->PopState();
@@ -957,14 +1102,16 @@ ReactionaryControlLook::DrawSliderThumb(BView* view, BRect& rect,
 		return;
 
 	view->PushState();
+	// the bevel's lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect knob(rect);
-	knob.right--;
-	knob.bottom--;
-	draw_raised(view, knob, face_color());
+	knob.right -= unit;
+	knob.bottom -= unit;
+	draw_raised(view, knob, face_color(), B_ALL_BORDERS, unit);
 	view->SetHighColor(face_color());
 	view->FillRect(knob);
 	if ((flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED)
-		draw_focus_rect(view, knob.InsetByCopy(1, 1), focus_color());
+		draw_focus_rect(view, knob.InsetByCopy(unit, unit), focus_color());
 	view->PopState();
 
 	rect = knob;
@@ -992,8 +1139,14 @@ ReactionaryControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	BRect frame(floorf(rect.left), floorf(rect.top), floorf(rect.right) - 1,
-		floorf(rect.bottom) - 1);
+	const BRect real(floorf(rect.left), floorf(rect.top),
+		floorf(rect.right) - 1, floorf(rect.bottom) - 1);
+	// drawn as at 100%, each pixel a block unit pixels square: frame is in
+	// those pixels, counted from real's top left
+	const float unit = client_ui_unit();
+	const BlockPainter paint(view, real.LeftTop(), unit);
+	const BRect frame(0, 0, floorf((real.Width() + 1) / unit) - 1,
+		floorf((real.Height() + 1) / unit) - 1);
 	const bool horizontal = orientation == B_HORIZONTAL;
 	const float across = horizontal ? frame.Width() : frame.Height();
 	const float point = floorf(across / 2);
@@ -1007,51 +1160,52 @@ ReactionaryControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 		box.bottom -= point;
 	else
 		box.left += point;
-	view->SetHighColor(fill);
-	view->FillRect(box);
+	paint.Rect(box, fill);
 
 	// the point, row by row
 	for (float i = 0; i < point; i++) {
 		if (horizontal) {
-			view->FillRect(BRect(frame.left + i + 1, box.bottom + 1 + i,
-				frame.right - i - 1, box.bottom + 1 + i));
+			paint.Rect(BRect(frame.left + i + 1, box.bottom + 1 + i,
+				frame.right - i - 1, box.bottom + 1 + i), fill);
 		} else {
-			view->FillRect(BRect(box.left - 1 - i, frame.top + i + 1,
-				box.left - 1 - i, frame.bottom - i - 1));
+			paint.Rect(BRect(box.left - 1 - i, frame.top + i + 1,
+				box.left - 1 - i, frame.bottom - i - 1), fill);
 		}
 	}
 
 	// the edges: white on the lit sides, dark grey and grey on the others
-	view->BeginLineArray(8);
 	if (horizontal) {
 		const BPoint tip((frame.left + frame.right) / 2, frame.bottom);
-		view->AddLine(frame.LeftTop(), BPoint(frame.right - 1, frame.top),
+		paint.Line(frame.LeftTop(), BPoint(frame.right - 1, frame.top),
 			highlight_color());
-		view->AddLine(frame.LeftTop(), box.LeftBottom(), highlight_color());
-		view->AddLine(box.LeftBottom(), BPoint(floorf(tip.x), tip.y), highlight_color());
-		view->AddLine(frame.RightTop(), box.RightBottom(), dark_shadow_color());
-		view->AddLine(box.RightBottom(), BPoint(ceilf(tip.x), tip.y),
+		paint.Line(frame.LeftTop(), box.LeftBottom(), highlight_color());
+		paint.Line(box.LeftBottom(), BPoint(floorf(tip.x), tip.y),
+			highlight_color());
+		paint.Line(frame.RightTop(), box.RightBottom(), dark_shadow_color());
+		paint.Line(box.RightBottom(), BPoint(ceilf(tip.x), tip.y),
 			dark_shadow_color());
-		view->AddLine(BPoint(frame.right - 1, frame.top + 1),
+		paint.Line(BPoint(frame.right - 1, frame.top + 1),
 			BPoint(box.right - 1, box.bottom), shadow_color());
-		view->AddLine(BPoint(box.right - 1, box.bottom + 1),
+		paint.Line(BPoint(box.right - 1, box.bottom + 1),
 			BPoint(ceilf(tip.x), tip.y - 1), shadow_color());
 	} else {
 		const BPoint tip(frame.left, (frame.top + frame.bottom) / 2);
-		view->AddLine(box.LeftTop(), BPoint(frame.right - 1, frame.top),
+		paint.Line(box.LeftTop(), BPoint(frame.right - 1, frame.top),
 			highlight_color());
-		view->AddLine(box.LeftTop(), BPoint(tip.x, floorf(tip.y)), highlight_color());
-		view->AddLine(frame.RightTop(), frame.RightBottom(), dark_shadow_color());
-		view->AddLine(box.LeftBottom(), frame.RightBottom(), dark_shadow_color());
-		view->AddLine(box.LeftBottom(), BPoint(tip.x, ceilf(tip.y)),
+		paint.Line(box.LeftTop(), BPoint(tip.x, floorf(tip.y)),
+			highlight_color());
+		paint.Line(frame.RightTop(), frame.RightBottom(), dark_shadow_color());
+		paint.Line(box.LeftBottom(), frame.RightBottom(), dark_shadow_color());
+		paint.Line(box.LeftBottom(), BPoint(tip.x, ceilf(tip.y)),
 			dark_shadow_color());
-		view->AddLine(BPoint(box.left + 1, box.bottom - 1),
+		paint.Line(BPoint(box.left + 1, box.bottom - 1),
 			BPoint(frame.right - 1, frame.bottom - 1), shadow_color());
 	}
-	view->EndLineArray();
 
-	if ((flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED)
-		draw_focus_rect(view, box.InsetByCopy(2, 2), focus_color());
+	if ((flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED) {
+		draw_focus_rect(view, paint.Map(box).InsetByCopy(2 * unit, 2 * unit),
+			focus_color());
+	}
 
 	view->PopState();
 }
@@ -1072,25 +1226,31 @@ ReactionaryControlLook::DrawTabFrame(BView* view, BRect& rect,
 	view->SetHighColor(base);
 	view->FillRect(rect);
 
-	// the pane's edge facing the tabs, which the selected tab breaks
+	// the pane's edge facing the tabs, which the selected tab breaks, a
+	// pixel wide at 100%
 	if (borderStyle != B_NO_BORDER) {
+		const PixelGrid g(rect, client_ui_unit());
 		switch (side) {
 			default:
 			case BTabView::kTopSide:
 				view->SetHighColor(highlight_color());
-				view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+				view->FillRect(BRect(rect.left, g.BottomStart(0), rect.right,
+					rect.bottom));
 				break;
 			case BTabView::kBottomSide:
 				view->SetHighColor(dark_shadow_color());
-				view->StrokeLine(rect.LeftTop(), rect.RightTop());
+				view->FillRect(BRect(rect.left, rect.top, rect.right,
+					g.TopEnd(0)));
 				break;
 			case BTabView::kLeftSide:
 				view->SetHighColor(highlight_color());
-				view->StrokeLine(rect.RightTop(), rect.RightBottom());
+				view->FillRect(BRect(g.RightStart(0), rect.top, rect.right,
+					rect.bottom));
 				break;
 			case BTabView::kRightSide:
 				view->SetHighColor(dark_shadow_color());
-				view->StrokeLine(rect.LeftTop(), rect.LeftBottom());
+				view->FillRect(BRect(rect.left, rect.top, g.LeftEnd(0),
+					rect.bottom));
 				break;
 		}
 	}
@@ -1132,14 +1292,20 @@ ReactionaryControlLook::DrawBorder(BView* view, BRect& rect,
 	if (borderStyle == B_NO_BORDER)
 		return;
 
+	// in the room BScrollView leaves for the border
 	view->PushState();
 	if (dynamic_cast<BMenuBar*>(view) != NULL) {
 		// menu bars have no edge of their own
-		draw_bevel(view, rect, base, base, borders);
-	} else if (borderStyle == B_FANCY_BORDER)
-		draw_sunken(view, rect, base, borders);
-	else
-		draw_bevel(view, rect, shadow_color(), shadow_color(), borders);
+		draw_bevel(view, rect, base, base, borders, client_line_width(0));
+	} else if (borderStyle == B_FANCY_BORDER) {
+		draw_bevel(view, rect, shadow_color(), highlight_color(), borders,
+			client_line_width(0));
+		draw_bevel(view, rect, dark_shadow_color(), base, borders,
+			client_line_width(1));
+	} else {
+		draw_bevel(view, rect, shadow_color(), shadow_color(), borders,
+			client_line_width(0));
+	}
 	view->PopState();
 }
 
@@ -1150,7 +1316,8 @@ ReactionaryControlLook::DrawRaisedBorder(BView* view, BRect& rect,
 	uint32 borders)
 {
 	view->PushState();
-	draw_bevel(view, rect, highlight_color(), shadow_color(), borders);
+	draw_bevel(view, rect, highlight_color(), shadow_color(), borders,
+		client_line_width(0));
 	view->PopState();
 }
 
@@ -1163,15 +1330,21 @@ ReactionaryControlLook::DrawGroupFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& _base, uint32 borders)
 {
 	const rgb_color base = solid(_base, view);
+	// each line as wide as Renku's look draws its own at the scale
+	const float outer = client_line_width(0);
+	const float middle = client_line_width(1);
 	view->PushState();
 	if (dynamic_cast<BTabView*>(view) != NULL) {
-		draw_bevel(view, rect, highlight_color(), dark_shadow_color(), borders);
-		draw_bevel(view, rect, base, shadow_color(), borders);
+		draw_bevel(view, rect, highlight_color(), dark_shadow_color(), borders,
+			outer);
+		draw_bevel(view, rect, base, shadow_color(), borders, middle);
 	} else {
-		draw_bevel(view, rect, shadow_color(), highlight_color(), borders);
-		draw_bevel(view, rect, highlight_color(), shadow_color(), borders);
+		draw_bevel(view, rect, shadow_color(), highlight_color(), borders,
+			outer);
+		draw_bevel(view, rect, highlight_color(), shadow_color(), borders,
+			middle);
 	}
-	draw_bevel(view, rect, base, base, borders);
+	draw_bevel(view, rect, base, base, borders, client_line_width(2));
 	view->PopState();
 }
 
@@ -1185,13 +1358,16 @@ ReactionaryControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// each line a pixel wide at 100%
+	const float unit = client_ui_unit();
 	view->PushState();
 	if ((flags & B_DISABLED) == 0 && (flags & B_INVALID) != 0) {
 		const rgb_color failure = ui_color(B_FAILURE_COLOR);
-		draw_bevel(view, rect, shadow_color(), highlight_color(), borders);
-		draw_bevel(view, rect, failure, failure, borders);
+		draw_bevel(view, rect, shadow_color(), highlight_color(), borders,
+			unit);
+		draw_bevel(view, rect, failure, failure, borders, unit);
 	} else
-		draw_sunken(view, rect, base, borders);
+		draw_sunken(view, rect, base, borders, unit);
 	view->PopState();
 }
 
@@ -1305,20 +1481,26 @@ ReactionaryControlLook::_DrawButtonFrame(BView* view, BRect& rect,
 		return;
 	}
 
+	// the bevel's pixels, and the default button's line, are blocks this
+	// wide
+	const float unit = client_ui_unit();
+
 	if ((flags & B_DEFAULT_BUTTON) != 0) {
-		draw_bevel(view, rect, behind, behind, borders);
-		draw_bevel(view, rect, behind, behind, borders);
-		draw_bevel(view, rect, kBlack, kBlack, borders);
+		// in what the button grows by, 3 at 100%: the background, then a
+		// black line a pixel wide at 100%
+		const float growth = client_default_button_growth();
+		draw_bevel(view, rect, behind, behind, borders, growth - unit);
+		draw_bevel(view, rect, kBlack, kBlack, borders, unit);
 	}
 
 	if (pressed) {
 		if ((flags & B_DEFAULT_BUTTON) == 0)
-			draw_bevel(view, rect, kBlack, kBlack, borders);
-		draw_bevel(view, rect, shadow_color(), shadow_color(), borders);
+			draw_bevel(view, rect, kBlack, kBlack, borders, unit);
+		draw_bevel(view, rect, shadow_color(), shadow_color(), borders, unit);
 		if ((flags & B_DEFAULT_BUTTON) != 0)
-			draw_bevel(view, rect, face, face, borders);
+			draw_bevel(view, rect, face, face, borders, unit);
 	} else
-		draw_raised(view, rect, face, borders);
+		draw_raised(view, rect, face, borders, unit);
 
 	view->PopState();
 }
@@ -1344,20 +1526,24 @@ ReactionaryControlLook::_DrawButtonBackground(BView* view, BRect& rect,
 	const bool focused = (flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED
 		&& (flags & B_FLAT) == 0;
 
-	inset_by_borders(rect, 1, borders);
+	const float unit = client_ui_unit();
+	inset_by_borders(rect, unit, borders);
 	if (focused)
 		draw_focus_rect(view, rect, ui_color(B_CONTROL_TEXT_COLOR));
 
 	if (popUp) {
 		// the arrow sits in the room Haiku's look keeps for it
 		const float width = ComposeSpacing(B_USE_ITEM_SPACING);
-		BRect arrow(rect.right - width + 1, rect.top, rect.right - 1,
+		BRect arrow(rect.right - width + 1, rect.top, rect.right - unit,
 			rect.bottom);
 		if (pressed)
-			arrow.OffsetBy(1, 1);
-		// as big as a drop-down list's arrow, though the room is narrow
+			arrow.OffsetBy(unit, unit);
+		// as big as a drop-down list's arrow, though the room is narrow,
+		// in the 100% drawing's pixels
+		const float height = floorf((rect.Height() + 1) / unit);
 		const int32 depth = (int32)std::max(2.0f,
-			std::min(floorf((rect.Height() + 3) / 4), floorf((width + 1) / 2)));
+			std::min(floorf((height + 2) / 4),
+				floorf((floorf(width / unit) + 1) / 2)));
 		draw_control_arrow(view, arrow, B_DOWN_ARROW,
 			ui_color(B_CONTROL_TEXT_COLOR), (flags & B_DISABLED) != 0, depth);
 		rect.right -= width;
@@ -1365,7 +1551,7 @@ ReactionaryControlLook::_DrawButtonBackground(BView* view, BRect& rect,
 	view->PopState();
 
 	if (pressed)
-		rect.OffsetBy(1, 1);
+		rect.OffsetBy(unit, unit);
 }
 
 
@@ -1383,8 +1569,22 @@ ReactionaryControlLook::_DrawMenuFieldBackground(BView* view, BRect& rect,
 
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const rgb_color face = face_color();
+	// the bevels' lines a pixel wide at 100%
+	const float unit = client_ui_unit();
 
 	view->PushState();
+
+	// the inner part of the field's frame, which the bar covers
+	BRect frame;
+	rgb_color background;
+	uint32 frameFlags;
+	if (menu_field_frame_in_bar(view, rect, flags, frame, background,
+			frameFlags)) {
+		DrawMenuFieldFrame(view, frame, updateRect, base, background,
+			frameFlags);
+		rect = frame;
+	}
+
 	view->SetHighColor(disabled ? face : field_color());
 	view->FillRect(rect);
 
@@ -1393,19 +1593,19 @@ ReactionaryControlLook::_DrawMenuFieldBackground(BView* view, BRect& rect,
 		// Haiku keeps this much room on the right for the arrow
 		const float indicator = ComposeSpacing(B_USE_ITEM_SPACING);
 		const float width = std::max(indicator,
-			std::min(rect.Height() + 1, indicator + 6));
+			std::min(rect.Height() + 1, indicator + 6 * unit));
 		BRect button(rect.right - width + 1, rect.top, rect.right,
 			rect.bottom);
 		BRect inner(button);
-		draw_raised_window(view, inner, face);
+		draw_raised_window(view, inner, face, B_ALL_BORDERS, unit);
 		view->SetHighColor(face);
 		view->FillRect(inner);
 		draw_control_arrow(view, button, B_DOWN_ARROW,
 			ui_color(B_CONTROL_TEXT_COLOR), disabled);
-		text.right = std::min(button.left - 1,
+		text.right = std::min(button.left - unit,
 			rect.right - indicator + 1);
 	}
-	text.InsetBy(1, 1);
+	text.InsetBy(unit, unit);
 
 	if ((flags & (B_FOCUSED | B_DISABLED)) == B_FOCUSED)
 		draw_focus_rect(view, text, ui_color(B_CONTROL_TEXT_COLOR));
@@ -1465,40 +1665,48 @@ ReactionaryControlLook::_DrawTab(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 	view->SetDrawingMode(B_OP_COPY);
 
+	// Each pixel at 100% is a block p pixels square: block k in from the
+	// near end runs from k * p to (k + 1) * p - 1, and block k in from the
+	// far end from length - (k + 1) * p + 1 to length - k * p.
+	const float p = client_ui_unit();
+
 	// the selected tab runs into the pane; the others stop at its edge
-	const float top = active ? 0 : 2;
-	const float bottom = active ? depth : depth - 1;
+	const float top = active ? 0 : 2 * p;
+	const float bottom = active ? depth : depth - p;
 
 	view->SetHighColor(base);
-	view->FillRect(area(1, top + 1, length - 2, bottom));
+	view->FillRect(area(p, top + p, length - 2 * p, bottom));
 
 	// the lit side and the rounded corner next to it
 	view->SetHighColor(highlight_color());
-	view->FillRect(area(0, top + 2, 0, bottom));
-	view->FillRect(area(1, top + 1, 1, top + 1));
+	view->FillRect(area(0, top + 2 * p, p - 1, bottom));
+	view->FillRect(area(p, top + p, 2 * p - 1, top + 2 * p - 1));
 
 	// the outer edge
 	if (outerLit) {
 		view->SetHighColor(highlight_color());
-		view->FillRect(area(2, top, length - 2, top));
+		view->FillRect(area(2 * p, top, length - 2 * p, top + p - 1));
 	} else {
 		view->SetHighColor(dark_shadow_color());
-		view->FillRect(area(2, top, length - 2, top));
+		view->FillRect(area(2 * p, top, length - 2 * p, top + p - 1));
 		view->SetHighColor(shadow_color());
-		view->FillRect(area(2, top + 1, length - 2, top + 1));
+		view->FillRect(area(2 * p, top + p, length - 2 * p,
+			top + 2 * p - 1));
 	}
 
 	// the shaded side
 	view->SetHighColor(dark_shadow_color());
-	view->FillRect(area(length, top + 2, length, bottom));
-	view->FillRect(area(length - 1, top + 1, length - 1, top + 1));
+	view->FillRect(area(length - p + 1, top + 2 * p, length, bottom));
+	view->FillRect(area(length - 2 * p + 1, top + p, length - p,
+		top + 2 * p - 1));
 	view->SetHighColor(shadow_color());
-	view->FillRect(area(length - 1, top + 2, length - 1, bottom));
+	view->FillRect(area(length - 2 * p + 1, top + 2 * p, length - p,
+		bottom));
 
 	view->PopState();
 
 	// the label's room
-	rect = area(3, top + 2, length - 3, depth - 1);
+	rect = area(3 * p, top + 2 * p, length - 3 * p, depth - p);
 }
 
 

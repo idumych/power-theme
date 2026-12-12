@@ -41,6 +41,7 @@
 #include "FontManager.h"
 #include "PatternHandler.h"
 #include "ServerBitmap.h"
+#include "UIScale.h"
 
 
 //#define DEBUG_DECORATOR
@@ -52,6 +53,43 @@
 
 
 static const float kBorderResizeLength = 22.0;
+
+
+//!	Renku's user interface scale, 1 where there is none.
+static float
+scale()
+{
+	return decorator_ui_scale() > 0 ? decorator_ui_scale() : 1.0f;
+}
+
+
+/*!	How many pixels across each pixel of the 100% drawing is: the scale
+	rounded to a whole number so that lines stay sharp.
+*/
+static float
+pixel_unit()
+{
+	return std::max(1.0f, roundf(scale()));
+}
+
+
+/*!	Which of the \a lines lines of a border \a width pixels wide at the
+	scale the pixel \a i in from the outside belongs to, as Haiku's own
+	decorator spreads them. Each is a pixel at 100%.
+*/
+static int32
+line_at(int32 i, int32 width, int32 lines)
+{
+	return int32(float(i) / float(width) * lines);
+}
+
+
+//!	How many pixels in from the outside the first \a count of them reach.
+static int32
+lines_width(int32 count, int32 width, int32 lines)
+{
+	return (int32)ceilf(float(count) * width / lines);
+}
 #ifdef FLAT_ROUNDED_CORNERS
 static const int32 kFrameCornerRadius = 6;
 static const int32 kTabCornerRadius = 5;
@@ -299,13 +337,15 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_LEFT_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 5; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
 					fDrawingEngine->StrokeLine(BPoint(r.left + i, r.top + i),
-						BPoint(r.left + i, r.bottom - i), colors[i]);
+						BPoint(r.left + i, r.bottom - i),
+						colors[line_at(i, fBorderWidth, 5)]);
 				}
 				// redraw line to be part of tab title
-				fDrawingEngine->StrokeLine(BPoint(r.left, r.top),
-					BPoint(r.left, r.top + 4), colors[6]);
+				fDrawingEngine->FillRect(BRect(r.left, r.top,
+					r.left + lines_width(1, fBorderWidth, 5) - 1,
+					r.top + fBorderWidth - 1), colors[6]);
 				
 			}
 			// bottom
@@ -313,10 +353,10 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_BOTTOM_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 5; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
 					fDrawingEngine->StrokeLine(BPoint(r.left + i, r.bottom - i),
 						BPoint(r.right - i, r.bottom - i),
-						colors[i]);
+						colors[line_at(i, fBorderWidth, 5)]);
 				}
 			}
 			// right
@@ -324,31 +364,34 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_RIGHT_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 5; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
 						fDrawingEngine->StrokeLine(BPoint(r.right - i, r.top + i),
 							BPoint(r.right - i, r.bottom - i),
-							colors[i]);
+							colors[line_at(i, fBorderWidth, 5)]);
 				}
 				// redraw line to be part of tab title
-				fDrawingEngine->StrokeLine(BPoint(r.right, r.top),
-					BPoint(r.right, r.top + 4),
-					colors[6]);
+				fDrawingEngine->FillRect(BRect(
+					r.right - lines_width(1, fBorderWidth, 5) + 1, r.top,
+					r.right, r.top + fBorderWidth - 1), colors[6]);
 			}
 			// top
 			if (rect.Intersects(fTopBorder)) {
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_TOP_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 5; i++) {
-					if (i<4)
+				const int32 side = lines_width(1, fBorderWidth, 5);
+				for (int32 i = 0; i < fBorderWidth; i++) {
+					const int32 line = line_at(i, fBorderWidth, 5);
+					if (line<4)
 					{
-						fDrawingEngine->StrokeLine(BPoint(r.left + 1, r.top + i),
-							BPoint(r.right - 1, r.top + i), tint_color(colors[i], (i*0.01+1)));
+						fDrawingEngine->StrokeLine(BPoint(r.left + side, r.top + i),
+							BPoint(r.right - side, r.top + i),
+							tint_color(colors[line], (line*0.01+1)));
 					}
 					else
 					{
-						fDrawingEngine->StrokeLine(BPoint(r.left + 1, r.top + i),
-							BPoint(r.right - 1, r.top + i), tint_color(colors[3], 1.1));
+						fDrawingEngine->StrokeLine(BPoint(r.left + side, r.top + i),
+							BPoint(r.right - side, r.top + i), tint_color(colors[3], 1.1));
 					}
 				}
 			}
@@ -363,18 +406,17 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_TOP_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 3; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
 					fDrawingEngine->StrokeLine(BPoint(r.left + i, r.top + i),
 						BPoint(r.right - i, r.top + i), tint_color(colors[1], 0.95));
 				}
 				if (fTitleBarRect.IsValid() && fTopTab->look != kLeftTitledWindowLook) {
 					// grey along the bottom of the tab
 					// (overwrites "white" from frame)
-					fDrawingEngine->StrokeLine(
-						BPoint(fTitleBarRect.left + 2,
-							fTitleBarRect.bottom + 1),
-						BPoint(fTitleBarRect.right - 2,
-							fTitleBarRect.bottom + 1), colors[2]);
+					fDrawingEngine->FillRect(BRect(fTitleBarRect.left + 2,
+						fTitleBarRect.bottom + 1, fTitleBarRect.right - 2,
+						fTitleBarRect.bottom + lines_width(1, fBorderWidth, 3)),
+						colors[2]);
 				}
 			}
 			// left
@@ -382,19 +424,19 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_LEFT_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 3; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
 					fDrawingEngine->StrokeLine(BPoint(r.left + i, r.top + i),
-						BPoint(r.left + i, r.bottom - i), colors[i * 2]);
+						BPoint(r.left + i, r.bottom - i),
+						colors[line_at(i, fBorderWidth, 3) * 2]);
 				}
 				if (fTopTab->look == kLeftTitledWindowLook
 					&& fTitleBarRect.IsValid()) {
 					// grey along the right side of the tab
 					// (overwrites "white" from frame)
-					fDrawingEngine->StrokeLine(
-						BPoint(fTitleBarRect.right + 1,
-							fTitleBarRect.top + 2),
-						BPoint(fTitleBarRect.right + 1,
-							fTitleBarRect.bottom - 2), colors[2]);
+					fDrawingEngine->FillRect(BRect(fTitleBarRect.right + 1,
+						fTitleBarRect.top + 2,
+						fTitleBarRect.right + lines_width(1, fBorderWidth, 3),
+						fTitleBarRect.bottom - 2), colors[2]);
 				}
 			}
 			// bottom
@@ -402,10 +444,11 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_BOTTOM_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 3; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
+					const int32 line = line_at(i, fBorderWidth, 3);
 					fDrawingEngine->StrokeLine(BPoint(r.left + i, r.bottom - i),
 						BPoint(r.right - i, r.bottom - i),
-						colors[(2 - i) == 2 ? 5 : (2 - i) * 2]);
+						colors[(2 - line) == 2 ? 5 : (2 - line) * 2]);
 				}
 			}
 			// right
@@ -413,10 +456,11 @@ FlatDecorator::_DrawFrame(BRect rect)
 				ComponentColors colors;
 				_GetComponentColors(COMPONENT_RIGHT_BORDER, colors, fTopTab);
 
-				for (int8 i = 0; i < 3; i++) {
+				for (int32 i = 0; i < fBorderWidth; i++) {
+					const int32 line = line_at(i, fBorderWidth, 3);
 					fDrawingEngine->StrokeLine(BPoint(r.right - i, r.top + i),
 						BPoint(r.right - i, r.bottom - i),
-						colors[(2 - i) == 2 ? 5 : (2 - i) * 2]);
+						colors[(2 - line) == 2 ? 5 : (2 - line) * 2]);
 				}
 			}
 			break;
@@ -428,7 +472,10 @@ FlatDecorator::_DrawFrame(BRect rect)
 			ComponentColors colors;
 			_GetComponentColors(COMPONENT_LEFT_BORDER, colors, fTopTab);
 
-			fDrawingEngine->StrokeRect(r, colors[5]);
+			for (int32 i = 0; i < fBorderWidth; i++) {
+				fDrawingEngine->StrokeRect(r, colors[5]);
+				r.InsetBy(1, 1);
+			}
 			break;
 		}
 
@@ -450,10 +497,15 @@ FlatDecorator::_DrawFrame(BRect rect)
 				if (!rect.Intersects(r))
 					break;
 
-				float x = r.right - 3;
-				float y = r.bottom - 3;
+				// The knob fills the corner inside the frame's outer three
+				// lines; its lines and dots are blocks of the scale's whole
+				// pixels, counted from its right bottom corner.
+				const float u = pixel_unit();
+				const float frame = lines_width(3, fBorderWidth, 5);
+				float x = r.right - frame;
+				float y = r.bottom - frame;
 
-				BRect bg(x - 15, y - 15, x, y);
+				BRect bg(r.left, r.top, x, y);
 
 				BGradientLinear gradient;
 				gradient.SetStart(bg.LeftTop());
@@ -463,22 +515,28 @@ FlatDecorator::_DrawFrame(BRect rect)
 
 				fDrawingEngine->FillRect(bg, gradient);
 
-				fDrawingEngine->StrokeLine(BPoint(x - 15, y - 15),
-					BPoint(x - 15, y - 1), colors[4]);
-				fDrawingEngine->StrokeLine(BPoint(x - 15, y - 15),
-					BPoint(x - 1, y - 15), colors[4]);
+				fDrawingEngine->FillRect(BRect(bg.left, bg.top,
+					bg.left + u - 1, y - u), colors[4]);
+				fDrawingEngine->FillRect(BRect(bg.left, bg.top, x - u,
+					bg.top + u - 1), colors[4]);
 
 				if (fTopTab && !IsFocus(fTopTab))
 					break;
 
+				// the 100% pixel (x - a, y - b) as a block
+				#define KNOB_DOT(a, b) BRect(x - ((a) + 1) * u + 1, \
+					y - ((b) + 1) * u + 1, x - (a) * u, y - (b) * u)
 				for (int8 i = 1; i <= 4; i++) {
 					for (int8 j = 1; j <= i; j++) {
-						BPoint pt1(x - (3 * j) + 1, y - (3 * (5 - i)) + 1);
-						BPoint pt2(x - (3 * j) + 2, y - (3 * (5 - i)) + 2);
-						fDrawingEngine->StrokePoint(pt1, tint_color(colors[1], 1.5));
-						fDrawingEngine->StrokePoint(pt2, tint_color(colors[1], 0.75));
+						fDrawingEngine->FillRect(
+							KNOB_DOT(3 * j - 1, 3 * (5 - i) - 1),
+							tint_color(colors[1], 1.5));
+						fDrawingEngine->FillRect(
+							KNOB_DOT(3 * j - 2, 3 * (5 - i) - 2),
+							tint_color(colors[1], 0.75));
 					}
 				}
+				#undef KNOB_DOT
 				break;
 			}
 
@@ -487,33 +545,43 @@ FlatDecorator::_DrawFrame(BRect rect)
 			case B_MODAL_WINDOW_LOOK:
 			case kLeftTitledWindowLook:
 			{
-				if (!rect.Intersects(BRect(fRightBorder.right - kBorderResizeLength,
-					fBottomBorder.bottom - kBorderResizeLength, fRightBorder.right - 1,
-					fBottomBorder.bottom - 1)))
+				// at the scale: the length, and lines a pixel wide at 100%
+				const float length = roundf(kBorderResizeLength * scale());
+				const float u = pixel_unit();
+				const int32 outer = lines_width(1, fBorderWidth, 5);
+				if (!rect.Intersects(BRect(fRightBorder.right - length,
+					fBottomBorder.bottom - length, fRightBorder.right - outer,
+					fBottomBorder.bottom - outer)))
 					break;
 
-				fDrawingEngine->StrokeLine(
-					BPoint(fRightBorder.left, fBottomBorder.bottom - kBorderResizeLength),
-					BPoint(fRightBorder.right - 1, fBottomBorder.bottom - kBorderResizeLength),
+				fDrawingEngine->FillRect(BRect(fRightBorder.left,
+					fBottomBorder.bottom - length - u + 1,
+					fRightBorder.right - outer, fBottomBorder.bottom - length),
 					tint_color(colors[1], 1.2));
-				fDrawingEngine->StrokeLine(
-					BPoint(fRightBorder.right - kBorderResizeLength, fBottomBorder.top),
-					BPoint(fRightBorder.right - kBorderResizeLength, fBottomBorder.bottom - 1),
+				fDrawingEngine->FillRect(BRect(fRightBorder.right - length - u + 1,
+					fBottomBorder.top, fRightBorder.right - length,
+					fBottomBorder.bottom - outer),
 					tint_color(colors[1], 1.2));
 
-				// Try to draw line in yellow to the resize place
-				for (int8 i = 1; i < 4; i++) {
+				// Try to draw line in yellow to the resize place: the second
+				// to fourth lines in from the outside
+				for (int32 i = outer; i < fBorderWidth; i++) {
+					const int32 line = line_at(i, fBorderWidth, 5);
+					if (line > 3)
+						break;
 					fDrawingEngine->StrokeLine(
-						BPoint(fRightBorder.left+i, fBottomBorder.bottom - kBorderResizeLength + 1),
-						BPoint(fRightBorder.left+i, fBottomBorder.bottom - 1),
-						tint_color(colors[3], (i * 0.06) + 1));
+						BPoint(fRightBorder.right - i, fBottomBorder.bottom - length + 1),
+						BPoint(fRightBorder.right - i, fBottomBorder.bottom - outer),
+						tint_color(colors[3], ((4 - line) * 0.06) + 1));
 				}
-				int rez[] = {4,3,2,1};
-				for (int8 i = 1; i < 4; i++) {
+				for (int32 i = outer; i < fBorderWidth; i++) {
+					const int32 line = line_at(i, fBorderWidth, 5);
+					if (line > 3)
+						break;
 					fDrawingEngine->StrokeLine(
-						BPoint(fRightBorder.right - kBorderResizeLength + 1, fBottomBorder.bottom - i),
+						BPoint(fRightBorder.right - length + 1, fBottomBorder.bottom - i),
 						BPoint(fRightBorder.right - i, fBottomBorder.bottom - i ),
-						tint_color(colors[3], (rez[i] * 0.06) + 1));
+						tint_color(colors[3], ((4 - line) * 0.06) + 1));
 				}
 
 				break;
@@ -607,57 +675,44 @@ FlatDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	ComponentColors colors;
 	_GetComponentColors(COMPONENT_TAB, colors, tab);
 
-	if (tab && tab->buttonFocus) {
-		// outer frame
-		fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.LeftBottom(),
-			colors[COLOR_TAB_FRAME_DARK]);
-		fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.RightTop(),
-			colors[COLOR_TAB_FRAME_DARK]);
-		if (tab->look != kLeftTitledWindowLook) {
-			fDrawingEngine->StrokeLine(tabRect.RightTop(), tabRect.RightBottom(),
-				colors[COLOR_TAB_FRAME_DARK]);
-		} else {
-			fDrawingEngine->StrokeLine(tabRect.LeftBottom(),
-				tabRect.RightBottom(), fFocusFrameColor);
-		}
+	// the lines are a pixel wide at 100%, scaled
+	const float line = pixel_unit();
+	const bool leftTitled = tab->look == kLeftTitledWindowLook;
+
+	// outer frame, the same whether the tab has the focus or not
+	fDrawingEngine->FillRect(BRect(tabRect.left, tabRect.top,
+		tabRect.left + line - 1, tabRect.bottom), colors[COLOR_TAB_FRAME_DARK]);
+	fDrawingEngine->FillRect(BRect(tabRect.left, tabRect.top, tabRect.right,
+		tabRect.top + line - 1), colors[COLOR_TAB_FRAME_DARK]);
+	if (!leftTitled) {
+		fDrawingEngine->FillRect(BRect(tabRect.right - line + 1, tabRect.top,
+			tabRect.right, tabRect.bottom), colors[COLOR_TAB_FRAME_DARK]);
 	} else {
-		// outer frame
-		fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.LeftBottom(),
-			colors[COLOR_TAB_FRAME_DARK]);
-		fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.RightTop(),
-			colors[COLOR_TAB_FRAME_DARK]);
-		if (tab->look != kLeftTitledWindowLook) {
-			fDrawingEngine->StrokeLine(tabRect.RightTop(), tabRect.RightBottom(),
-				colors[COLOR_TAB_FRAME_DARK]);
-		} else {
-			fDrawingEngine->StrokeLine(tabRect.LeftBottom(),
-				tabRect.RightBottom(), fFocusFrameColor);
-		}
+		fDrawingEngine->FillRect(BRect(tabRect.left,
+			tabRect.bottom - line + 1, tabRect.right, tabRect.bottom),
+			fFocusFrameColor);
 	}
 
 	float tabBotton = tabRect.bottom;
 	if (fTopTab != tab)
-		tabBotton -= 1;
+		tabBotton -= line;
 
 	// bevel
-	fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, tabRect.top + 1),
-		BPoint(tabRect.left + 1,
-			tabBotton - (tab->look == kLeftTitledWindowLook ? 1 : 0)),
+	fDrawingEngine->FillRect(BRect(tabRect.left + line, tabRect.top + line,
+		tabRect.left + 2 * line - 1, tabBotton - (leftTitled ? line : 0)),
 		colors[COLOR_TAB]);
-	fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, tabRect.top + 1),
-		BPoint(tabRect.right - (tab->look == kLeftTitledWindowLook ? 0 : 1),
-			tabRect.top + 1),
+	fDrawingEngine->FillRect(BRect(tabRect.left + line, tabRect.top + line,
+		tabRect.right - (leftTitled ? 0 : line), tabRect.top + 2 * line - 1),
 		tint_color(colors[COLOR_TAB], 0.9));
 
-	if (tab->look != kLeftTitledWindowLook) {
-		fDrawingEngine->StrokeLine(BPoint(tabRect.right - 1, tabRect.top + 2),
-			BPoint(tabRect.right - 1, tabBotton),
+	if (!leftTitled) {
+		fDrawingEngine->FillRect(BRect(tabRect.right - 2 * line + 1,
+			tabRect.top + 2 * line, tabRect.right - line, tabBotton),
 			colors[COLOR_TAB]);
 	} else {
-		fDrawingEngine->StrokeLine(
-			BPoint(tabRect.left + 2, tabRect.bottom - 1),
-			BPoint(tabRect.right, tabRect.bottom - 1),
-			colors[COLOR_TAB]);
+		fDrawingEngine->FillRect(BRect(tabRect.left + 2 * line,
+			tabRect.bottom - 2 * line + 1, tabRect.right,
+			tabRect.bottom - line), colors[COLOR_TAB]);
 	}
 
 	// fill
@@ -673,14 +728,16 @@ FlatDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 		gradient.AddColor(tint_color(colors[COLOR_TAB], 1.0), 255);
 	}
 
-	if (tab->look != kLeftTitledWindowLook) {
+	if (!leftTitled) {
 		gradient.SetEnd(tabRect.LeftBottom());
-		fDrawingEngine->FillRect(BRect(tabRect.left + 2, tabRect.top + 2,
-			tabRect.right - 2, tabBotton), gradient);
+		fDrawingEngine->FillRect(BRect(tabRect.left + 2 * line,
+			tabRect.top + 2 * line, tabRect.right - 2 * line, tabBotton),
+			gradient);
 	} else {
 		gradient.SetEnd(tabRect.RightTop());
-		fDrawingEngine->FillRect(BRect(tabRect.left + 2, tabRect.top + 2,
-			tabRect.right, tabRect.bottom - 2), gradient);
+		fDrawingEngine->FillRect(BRect(tabRect.left + 2 * line,
+			tabRect.top + 2 * line, tabRect.right,
+			tabRect.bottom - 2 * line), gradient);
 	}
 
 #ifdef FLAT_ROUNDED_CORNERS
@@ -873,8 +930,11 @@ FlatDecorator::_DrawBlendedRect(DrawingEngine* engine, const BRect rect,
 		endColor = tint_color(colors[COLOR_BUTTON], 0.5);
 	}
 
+	// the outline is a pixel wide at 100%, scaled
+	const float outline = pixel_unit();
+
 	// fill
-	BRect fillRect(rect.InsetByCopy(1.0f, 1.0f));
+	BRect fillRect(rect.InsetByCopy(outline, outline));
 
 	BGradientLinear gradient;
 	gradient.SetStart(fillRect.LeftBottom());
@@ -886,7 +946,11 @@ FlatDecorator::_DrawBlendedRect(DrawingEngine* engine, const BRect rect,
 	engine->FillRect(fillRect, gradient);
 
 	// outline
-	engine->StrokeRect(rect, tint_color(colors[COLOR_BUTTON], 1.25));
+	BRect outlineRect(rect);
+	for (int32 i = 0; i < outline; i++) {
+		engine->StrokeRect(outlineRect, tint_color(colors[COLOR_BUTTON], 1.25));
+		outlineRect.InsetBy(1, 1);
+	}
 
 }
 
@@ -901,6 +965,7 @@ FlatDecorator::_GetBitmapForButton(Decorator::Tab* tab, Component item,
 		bool				down;
 		int32				width;
 		int32				height;
+		float				scale;
 		rgb_color			baseColor;
 		rgb_color			lightColor;
 		UtilityBitmap*		bitmap;
@@ -921,6 +986,7 @@ FlatDecorator::_GetBitmapForButton(Decorator::Tab* tab, Component item,
 	while (current) {
 		if (current->item == item && current->down == down
 			&& current->width == width && current->height == height
+			&& current->scale == scale()
 			&& current->baseColor == colors[COLOR_BUTTON]
 			&& current->lightColor == colors[COLOR_BUTTON_LIGHT]) {
 			return current->bitmap;
@@ -956,7 +1022,9 @@ FlatDecorator::_GetBitmapForButton(Decorator::Tab* tab, Component item,
 			sBitmapDrawingEngine->FillRect(rect, B_TRANSPARENT_COLOR);
 				// init the background
 
-			float inset = floorf(width / 4.0);
+			// the insets at 100%, scaled
+			const float width100 = roundf(width / scale());
+			float inset = roundf(floorf(width100 / 4.0) * scale());
 			BRect zoomRect(rect);
 			zoomRect.left += inset;
 			zoomRect.top += inset;
@@ -965,7 +1033,7 @@ FlatDecorator::_GetBitmapForButton(Decorator::Tab* tab, Component item,
 			else
 				_DrawBlendedRect(sBitmapDrawingEngine, zoomRect, true, colors);
 
-			inset = floorf(width / 2.1);
+			inset = roundf(floorf(width100 / 2.1) * scale());
 			zoomRect = rect;
 			zoomRect.right -= inset;
 			zoomRect.bottom -= inset;
@@ -996,6 +1064,7 @@ FlatDecorator::_GetBitmapForButton(Decorator::Tab* tab, Component item,
 	entry->down = down;
 	entry->width = width;
 	entry->height = height;
+	entry->scale = scale();
 	entry->bitmap = bitmap;
 	entry->baseColor = colors[COLOR_BUTTON];
 	entry->lightColor = colors[COLOR_BUTTON_LIGHT];

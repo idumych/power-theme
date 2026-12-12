@@ -263,11 +263,11 @@ private:
 									const rgb_color& base, uint32 flags,
 									uint32 borders, orientation orientation,
 									float lightness = 0.65f,
-									bool rounded = true);
+									bool rounded = true, float unit = 1);
 			void				_DrawIndicator(BView* view, BRect box,
 									const BRect& face, const rgb_color& base,
 									uint32 flags, uint32 direction,
-									bool rounded = true);
+									bool rounded = true, float unit = 1);
 			void				_DrawTriangle(BView* view, BRect rect,
 									uint32 direction, const rgb_color& outline,
 									const rgb_color& fill);

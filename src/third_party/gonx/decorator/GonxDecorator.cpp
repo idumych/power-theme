@@ -32,6 +32,7 @@
 #include "DrawingEngine.h"
 #include "DrawState.h"
 #include "PatternHandler.h"
+#include "UIScale.h"
 
 
 //#define DEBUG_DECORATOR
@@ -87,6 +88,44 @@ corner_inset(float radius, int32 row)
 	float distance = radius - row - 0.5f;
 	return floorf(radius
 		- sqrtf(std::max(radius * radius - distance * distance, 0.0f)) + 0.5f);
+}
+
+
+/*!	How many pixels across each pixel of the frame's 100% drawing is: Renku's
+	user interface scale, rounded to a whole number so that it stays sharp;
+	1 where there is no scale.
+*/
+static float
+pixel_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1.0f;
+}
+
+
+// The content's corners, relative to the corner of the dark line round it:
+// 'B' the frame's body, 'D' the dark line.
+static const char* const kInnerCorner[] = {
+	"BBBD",
+	"BBD.",
+	"BD..",
+	"D..."
+};
+
+
+/*!	Where pixel (\a x, \a y) of kInnerCorner lies, as a block \a unit pixels
+	square, at the corner of \a frame (the content) that \a right and
+	\a bottom name.
+*/
+static BRect
+inner_corner_block(const BRect& frame, float unit, bool right, bool bottom,
+	int32 x, int32 y)
+{
+	const float left = right ? frame.right + unit - (x + 1) * unit + 1
+		: frame.left - unit + x * unit;
+	const float top = bottom ? frame.bottom + unit - (y + 1) * unit + 1
+		: frame.top - unit + y * unit;
+	return BRect(left, top, left + unit - 1, top + unit - 1);
 }
 
 
@@ -208,7 +247,7 @@ GonxDecorator::RegionAt(BPoint where, int32& tabIndex) const
 			|| fTopTab->look == B_FLOATING_WINDOW_LOOK
 			|| fTopTab->look == B_MODAL_WINDOW_LOOK
 			|| fTopTab->look == kLeftTitledWindowLook)) {
-		const float length = kBorderResizeLength * _Geometry().scale;
+		const float length = _Geometry().borderResizeLength;
 		BRect resizeRect(BPoint(fBottomBorder.right - length,
 			fBottomBorder.bottom - length), fBottomBorder.RightBottom());
 		if (resizeRect.Contains(where))
@@ -272,8 +311,8 @@ GonxDecorator::_DoLayout()
 			break;
 
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = 1;
-			topBand = 1;
+			fBorderWidth = (int32)geometry.unit;
+			topBand = fBorderWidth;
 			break;
 
 		default:
@@ -300,8 +339,8 @@ GonxDecorator::_DoLayout()
 
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
-	if (fBorderWidth > 1) {
-		const float knob = roundf(kResizeKnobSize * geometry.scale);
+	if (fBorderWidth > geometry.unit) {
+		const float knob = geometry.resizeKnob;
 		fResizeRect.Set(fBottomBorder.right - knob,
 			fBottomBorder.bottom - knob, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -355,14 +394,22 @@ GonxDecorator::_DrawFrame(BRect rect)
 		return;
 
 	if (fTopTab->look == B_BORDERED_WINDOW_LOOK) {
-		fDrawingEngine->StrokeRect(fBorderRect, fOutlineColor);
+		BRect outline(fBorderRect);
+		for (int32 i = 0; i < fBorderWidth; i++) {
+			fDrawingEngine->StrokeRect(outline, fOutlineColor);
+			outline.InsetBy(1, 1);
+		}
 		return;
 	}
 
 	const Geometry geometry = _Geometry();
 	const BRect& r = fBorderRect;
 	const BRect& c = fFrame;
-	const int32 border = fBorderWidth;
+	// each pixel of the 100% drawing a block u pixels square; the border
+	// counted in them
+	const float u = geometry.unit;
+	const PixelGrid g(r, u);
+	const int32 border = (int32)(fBorderWidth / u);
 
 	const rgb_color base = _FrameColor(REGION_TOP_BORDER);
 	const rgb_color highlight = mix(base, kWhite, 0.4f);
@@ -376,38 +423,44 @@ GonxDecorator::_DrawFrame(BRect rect)
 		_FrameColor(REGION_BOTTOM_BORDER));
 
 	// outer edges: light top and left, dark right and bottom
-	fDrawingEngine->FillRect(BRect(r.left, r.top, r.right, r.top),
+	fDrawingEngine->FillRect(BRect(r.left, r.top, r.right, g.TopEnd(0)),
 		kFrameOutlineLight);
-	fDrawingEngine->FillRect(BRect(r.left, r.top, r.left, r.bottom),
+	fDrawingEngine->FillRect(BRect(r.left, r.top, g.LeftEnd(0), r.bottom),
 		kFrameOutlineLight);
-	fDrawingEngine->FillRect(BRect(r.right, r.top + 1, r.right, r.bottom),
-		kFrameOutlineDark);
-	fDrawingEngine->FillRect(BRect(r.left + 1, r.bottom, r.right, r.bottom),
-		kFrameOutlineDark);
+	fDrawingEngine->FillRect(BRect(g.RightStart(0), g.Top(1), r.right,
+		r.bottom), kFrameOutlineDark);
+	fDrawingEngine->FillRect(BRect(g.Left(1), g.BottomStart(0), r.right,
+		r.bottom), kFrameOutlineDark);
 
 	// the lines just inside them
 	if (border > 2) {
-		fDrawingEngine->FillRect(BRect(r.left + 1, r.top + 1, r.right - 2,
-			r.top + 1), highlight);
-		fDrawingEngine->FillRect(BRect(r.left + 1, r.top + 1, r.left + 1,
-			r.bottom - 2), highlight);
+		fDrawingEngine->FillRect(BRect(g.Left(1), g.Top(1), g.Right(2),
+			g.TopEnd(1)), highlight);
+		fDrawingEngine->FillRect(BRect(g.Left(1), g.Top(1), g.LeftEnd(1),
+			g.Bottom(2)), highlight);
 	}
 	if (border > 3) {
-		fDrawingEngine->FillRect(BRect(r.right - 1, r.top + 1, r.right - 1,
-			r.bottom - 1), kFrameEdgeDark);
-		fDrawingEngine->FillRect(BRect(r.left + 1, r.bottom - 1, r.right - 1,
-			r.bottom - 1), kFrameEdgeDark);
+		fDrawingEngine->FillRect(BRect(g.RightStart(1), g.Top(1), g.Right(1),
+			g.Bottom(1)), kFrameEdgeDark);
+		fDrawingEngine->FillRect(BRect(g.Left(1), g.BottomStart(1),
+			g.Right(1), g.Bottom(1)), kFrameEdgeDark);
 	}
 
 	// round the content: a shading line, then the dark line next to it
 	if (border > 3) {
-		fDrawingEngine->FillRect(BRect(c.left - 2, c.top - 2, c.right + 2,
-			c.top - 2), shade);
-		fDrawingEngine->FillRect(BRect(c.left - 2, c.bottom + 2, c.right + 2,
-			c.bottom + 2), shade);
+		fDrawingEngine->FillRect(BRect(c.left - 2 * u, c.top - 2 * u,
+			c.right + 2 * u, c.top - u - 1), shade);
+		fDrawingEngine->FillRect(BRect(c.left - 2 * u, c.bottom + u + 1,
+			c.right + 2 * u, c.bottom + 2 * u), shade);
 	}
-	fDrawingEngine->StrokeRect(BRect(c.left - 1, c.top - 1, c.right + 1,
-		c.bottom + 1), kFrameInnerDark);
+	fDrawingEngine->FillRect(BRect(c.left - u, c.top - u, c.right + u,
+		c.top - 1), kFrameInnerDark);
+	fDrawingEngine->FillRect(BRect(c.left - u, c.bottom + 1, c.right + u,
+		c.bottom + u), kFrameInnerDark);
+	fDrawingEngine->FillRect(BRect(c.left - u, c.top, c.left - 1, c.bottom),
+		kFrameInnerDark);
+	fDrawingEngine->FillRect(BRect(c.right + 1, c.top, c.right + u,
+		c.bottom), kFrameInnerDark);
 
 	_DrawInnerCorners(base);
 	_DrawCornerOutlines(geometry.frameRadius, highlight);
@@ -453,6 +506,7 @@ GonxDecorator::_DrawTab(Decorator::Tab* _tab, BRect invalid)
 
 	const Geometry geometry = _Geometry();
 	const bool focus = tab->isFocused;
+	const float u = geometry.unit;
 
 	if (tab->shelfRect.IsValid()) {
 		const rgb_color base = _FrameColor(REGION_TOP_BORDER);
@@ -471,13 +525,14 @@ GonxDecorator::_DrawTab(Decorator::Tab* _tab, BRect invalid)
 	// the tab's foot is the content's top edge; on the first tab the left
 	// end carries on down as the flap
 	const BRect flap = first ? _FlapRect(geometry) : BRect(0, 0, -1, -1);
+	const PixelGrid g(title, u);
 	fDrawingEngine->FillRect(BRect(
-		flap.IsValid() ? flap.right + 1 : title.left, title.bottom,
-		title.right - corner_inset(geometry.tabFootRadius, 0) - 1,
+		flap.IsValid() ? flap.right + 1 : title.left, g.BottomStart(0),
+		g.Right(corner_inset(geometry.tabFootRadius / u, 0) + 1),
 		title.bottom), outline);
 
-	_DrawHatch(tab, BRect(title.left + 2, title.top + 3,
-		title.left + geometry.flapWidth - 2, title.bottom - 1));
+	_DrawHatch(tab, BRect(g.Left(2), g.Top(3),
+		g.LeftEnd(geometry.flapWidth / u - 2), g.Bottom(1)));
 
 	if (flap.IsValid())
 		_DrawFlap(flap);
@@ -503,7 +558,7 @@ GonxDecorator::_DrawTitle(Decorator::Tab* _tab, BRect rect)
 
 	BPoint position;
 	position.x = title.left + tab->textOffset;
-	position.y = floorf(((title.top + 2.0f) + title.bottom
+	position.y = floorf(((title.top + 2.0f * pixel_unit()) + title.bottom
 		+ fontHeight.ascent + fontHeight.descent) / 2.0f
 		- fontHeight.descent + 0.5f);
 
@@ -893,36 +948,28 @@ GonxDecorator::_GetFootprint(BRegion* region)
 	}
 
 	const Geometry geometry = _Geometry();
+	const float u = geometry.unit;
 
 	BRegion frame;
 	_IncludeRounded(&frame, fBorderRect, geometry.frameRadius);
 	frame.Exclude(fFrame);
 	region->Include(&frame);
 
-	// the content's rounded corners (see _DrawInnerCorners())
+	// the content's rounded corners (see _DrawInnerCorners()): the pixels of
+	// kInnerCorner that lie inside the content
 	const bool knob = fTopTab->look == B_DOCUMENT_WINDOW_LOOK
 		&& (fTopTab->flags & B_NOT_RESIZABLE) == 0;
-	region->Include(BRect(fFrame.left, fFrame.top, fFrame.left + 1,
-		fFrame.top));
-	region->Include(BRect(fFrame.left, fFrame.top + 1, fFrame.left,
-		fFrame.top + 1));
-	region->Include(BRect(fFrame.right - 1, fFrame.top, fFrame.right,
-		fFrame.top));
-	region->Include(BRect(fFrame.right, fFrame.top + 1, fFrame.right,
-		fFrame.top + 1));
-	region->Include(BRect(fFrame.left, fFrame.bottom, fFrame.left + 1,
-		fFrame.bottom));
-	region->Include(BRect(fFrame.left, fFrame.bottom - 1, fFrame.left,
-		fFrame.bottom - 1));
-	if (!knob) {
-		region->Include(BRect(fFrame.right - 1, fFrame.bottom, fFrame.right,
-			fFrame.bottom));
-		region->Include(BRect(fFrame.right, fFrame.bottom - 1, fFrame.right,
-			fFrame.bottom - 1));
+	for (int32 corner = 0; corner < 4; corner++) {
+		const bool right = corner == 1 || corner == 3;
+		const bool bottom = corner >= 2;
+		if (right && bottom && knob)
+			continue;
+		region->Include(inner_corner_block(fFrame, u, right, bottom, 1, 1));
+		region->Include(inner_corner_block(fFrame, u, right, bottom, 2, 1));
+		region->Include(inner_corner_block(fFrame, u, right, bottom, 1, 2));
 	}
 
-	if (fTopTab->look == B_DOCUMENT_WINDOW_LOOK
-		&& (fTopTab->flags & B_NOT_RESIZABLE) == 0)
+	if (knob)
 		region->Include(fResizeRect);
 
 	for (int32 i = 0; i < fTabList.CountItems(); i++) {
@@ -931,7 +978,7 @@ GonxDecorator::_GetFootprint(BRegion* region)
 			continue;
 
 		_IncludeTopRounded(region, tab->titleRect, geometry.tabRadius,
-			geometry.tabRadius);
+			geometry.tabRightRadius, geometry.tabFootRadius);
 		_IncludeShelf(region, tab);
 	}
 
@@ -968,40 +1015,57 @@ GonxDecorator::Geometry
 GonxDecorator::_Geometry() const
 {
 	// Sizes measured from the concept screenshots at a 12 pt font, then
-	// scaled with the font like the stock decorators do.
+	// scaled with the font like the stock decorators do. On Renku the frame
+	// is pixel art drawn at the user interface scale: each of its pixels is
+	// a block of pixel_unit() whole pixels, and its sizes are the 100% ones
+	// times that.
 	Geometry geometry;
 	const bool small = _IsSmall();
-	const float scale = std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	const float scale = uiScale > 0 ? uiScale
+		: std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+	const float unit = pixel_unit();
+	auto size = [&](float value) {
+		return uiScale > 0 ? value * unit : roundf(value * scale);
+	};
 
 	font_height fontHeight;
 	fDrawState.Font().GetHeight(fontHeight);
 	const float textHeight = ceilf(fontHeight.ascent + fontHeight.descent);
 
 	geometry.scale = scale;
-	geometry.sideBorder = roundf((small ? 3 : 5) * scale);
-	geometry.topBand = roundf((small ? 7 : 11) * scale);
-	// The tab rises well above the band, as in Dano's.
-	geometry.tabHeight = std::max(textHeight + roundf(3 * scale),
-		geometry.topBand + roundf((small ? 5 : 9) * scale));
+	geometry.unit = unit;
+	geometry.sideBorder = size(small ? 3 : 5);
+	geometry.topBand = size(small ? 7 : 11);
+	// The tab rises well above the band, as in Dano's; it is a whole number
+	// of the drawing's pixels high.
+	geometry.tabHeight = ceilf(std::max(textHeight + roundf(3 * scale),
+		geometry.topBand + size(small ? 5 : 9)) / unit) * unit;
 	// the tab's foot stops short of the content, leaving a strip of the
 	// band (and the content's dark edge) showing under it, as in the concept
-	geometry.tabGap = roundf((small ? 2 : 3) * scale);
+	geometry.tabGap = size(small ? 2 : 3);
 	// the flap hangs entirely outside the window, beside its left border
-	geometry.flapWidth = roundf((small ? 7 : 11) * scale);
+	geometry.flapWidth = size(small ? 7 : 11);
 	geometry.overhang = geometry.flapWidth;
 	// The flap runs well down the window's side and ends in a 45 degree
 	// cut that lands on the frame's outer edge.
-	geometry.flapDepth = roundf((small ? 6 : 11) * scale);
-	geometry.tabRadius = roundf((small ? 5 : 8) * scale);
-	geometry.tabRightRadius = roundf((small ? 6 : 10) * scale);
-	geometry.tabFootRadius = roundf((small ? 5 : 8) * scale);
-	geometry.frameRadius = roundf((small ? 4 : 6) * scale);
-	geometry.titlePadding = roundf((small ? 7 : 10) * scale);
-	geometry.buttonSize = roundf((small ? 8 : 10) * scale);
-	geometry.buttonGap = roundf(2 * scale);
-	geometry.shelfMargin = roundf((small ? 3 : 5) * scale);
-	geometry.shelfRise = roundf((small ? 3 : 4) * scale);
-	geometry.slope = roundf((small ? 5 : 8) * scale);
+	geometry.flapDepth = size(small ? 6 : 11);
+	geometry.tabRadius = size(small ? 5 : 8);
+	geometry.tabRightRadius = size(small ? 6 : 10);
+	geometry.tabFootRadius = size(small ? 5 : 8);
+	geometry.frameRadius = size(small ? 4 : 6);
+	geometry.titlePadding = size(small ? 7 : 10);
+	geometry.buttonSize = size(small ? 8 : 10);
+	geometry.buttonGap = size(2);
+	geometry.shelfMargin = size(small ? 3 : 5);
+	geometry.shelfRise = size(small ? 3 : 4);
+	geometry.slope = size(small ? 5 : 8);
+	geometry.hatchStart = size(5);
+	geometry.resizeKnob = size(kResizeKnobSize);
+	geometry.gripLength = size(12);
+	geometry.borderResizeLength = uiScale > 0 ? kBorderResizeLength * unit
+		: kBorderResizeLength * scale;
 	return geometry;
 }
 
@@ -1058,7 +1122,7 @@ GonxDecorator::_LayoutTabs(const Geometry& geometry)
 	const float tabTop = tabBottom - geometry.tabHeight + 1;
 	const float shelfTop = fTopBorder.top - geometry.shelfRise;
 	// the title starts past the hatched grip at the tab's left end
-	const float textOffset = geometry.flapWidth + roundf(5 * geometry.scale);
+	const float textOffset = geometry.flapWidth + geometry.hatchStart;
 	const float minTitle = textOffset + geometry.titlePadding
 		+ roundf(16 * geometry.scale);
 
@@ -1112,13 +1176,14 @@ GonxDecorator::_LayoutTabs(const Geometry& geometry)
 
 		if (shelves[i] > 0) {
 			tab->shelfRect.Set(tab->titleRect.right + 1, shelfTop,
-				tab->titleRect.right + shelves[i], fTopBorder.top + 1);
+				tab->titleRect.right + shelves[i],
+				fTopBorder.top + 2 * geometry.unit - 1);
 			tab->slope = geometry.slope;
 
 			// buttons in the concept's order: close, zoom, minimize
 			const float size = geometry.buttonSize;
 			// centred beside the tab, but clear of the shelf's top edge
-			const float top = std::max(shelfTop + 2,
+			const float top = std::max(shelfTop + 2 * geometry.unit,
 				floorf((shelfTop + tabBottom + 1 - size) / 2));
 			float left = tab->shelfRect.left + geometry.shelfMargin;
 			BRect* rects[3] = { &tab->closeRect, &tab->zoomRect,
@@ -1222,16 +1287,26 @@ GonxDecorator::_DrawHatch(const Tab* tab, BRect rect)
 	if (!rect.IsValid())
 		return;
 
-	for (float y = rect.top; y <= rect.bottom; y++) {
+	// in blocks of the drawing's pixels, on the grid that starts at the
+	// first tab's top left corner, so the flap's carries on from the tab's
+	const float u = pixel_unit();
+	const Tab* first = static_cast<const Tab*>(fTabList.ItemAt(0));
+	const float originX = first != NULL ? first->titleRect.left : rect.left;
+	const float originY = first != NULL ? first->titleRect.top : rect.top;
+	const int32 originPhase = (int32)(originX + originY);
+
+	for (float y = rect.top; y <= rect.bottom; y += u) {
 		const rgb_color color = _TabColorAt(tab, y);
 		const rgb_color light = mix(color, kWhite, 0.4f);
 		const rgb_color dark = mix(color, kBlack, 0.06f);
-		for (float x = rect.left; x <= rect.right; x++) {
-			const int32 phase = ((int32)(x + y) % 4 + 4) % 4;
-			if (phase == 0)
-				fDrawingEngine->FillRect(BRect(x, y, x, y), light);
-			else if (phase == 2)
-				fDrawingEngine->FillRect(BRect(x, y, x, y), dark);
+		const int32 row = (int32)floorf((y - originY) / u);
+		for (float x = rect.left; x <= rect.right; x += u) {
+			const int32 column = (int32)floorf((x - originX) / u);
+			const int32 phase = ((column + row + originPhase) % 4 + 4) % 4;
+			if (phase != 0 && phase != 2)
+				continue;
+			const BRect block = BRect(x, y, x + u - 1, y + u - 1) & rect;
+			fDrawingEngine->FillRect(block, phase == 0 ? light : dark);
 		}
 	}
 }
@@ -1245,9 +1320,12 @@ float
 GonxDecorator::_FlapInset(const BRect& flap, float y) const
 {
 	// a quarter circle as wide as the flap: the left edge curves round
-	// until the bottom edge runs level into the frame, meeting it square
-	const float radius = std::min(flap.Width() + 1, flap.Height() + 1);
-	return corner_inset(radius, (int32)(flap.bottom - y));
+	// until the bottom edge runs level into the frame, meeting it square;
+	// in blocks of the drawing's pixels
+	const float u = pixel_unit();
+	const float radius = std::min(floorf((flap.Width() + 1) / u),
+		floorf((flap.Height() + 1) / u));
+	return corner_inset(radius, (int32)floorf((flap.bottom - y) / u)) * u;
 }
 
 
@@ -1266,10 +1344,15 @@ GonxDecorator::_FlapEdge(const BRect& flap, BRegion* region) const
 	if (!flap.IsValid())
 		return;
 
-	// the flap spans [left, right + 1) x [top, bottom + 1) in pixel edges
-	const float left = flap.left;
-	const float bottom = flap.bottom + 1;
-	const float radius = std::min(flap.Width() + 1, flap.Height() + 1);
+	// Worked out in the 100% drawing's pixels, counted from the flap's left
+	// top corner, each set as a block of u pixels: the flap spans
+	// [0, width) x [0, height) in pixel edges.
+	const float u = pixel_unit();
+	const float width = floorf((flap.Width() + 1) / u);
+	const float height = floorf((flap.Height() + 1) / u);
+	const float left = 0;
+	const float bottom = height;
+	const float radius = std::min(width, height);
 	const float centerX = left + radius;
 	const float centerY = bottom - radius;
 
@@ -1289,9 +1372,11 @@ GonxDecorator::_FlapEdge(const BRect& flap, BRegion* region) const
 	const float kShadowReach = 2.0f;
 	const float kShadowStrength = 0.22f;
 
-	const float lastX = std::min(flap.right + 4, fLeftBorder.left - 1);
-	for (float py = floorf(centerY) - 1; py <= flap.bottom + 4; py++) {
-		for (float px = flap.left - 1; px <= lastX; px++) {
+	const float lastX = std::min(width - 1 + 4,
+		floorf((fLeftBorder.left - flap.left) / u) - 1);
+	for (float py = floorf(centerY) - 1; py <= height - 1 + 4; py++) {
+		const float rowTop = flap.top + py * u;
+		for (float px = -1; px <= lastX; px++) {
 			const float x = px + 0.5f;
 			const float y = py + 0.5f;
 			const float d = distance(x, y);
@@ -1306,20 +1391,23 @@ GonxDecorator::_FlapEdge(const BRect& flap, BRegion* region) const
 			const float shadow = kShadowStrength
 				* std::max(0.0f, 1 - shadowDistance / kShadowReach);
 
-			const bool rowInside = py <= flap.bottom
-				&& px >= flap.left + _FlapInset(flap, py);
+			const bool rowInside = py <= height - 1
+				&& px * u >= _FlapInset(flap, rowTop);
 			if (outside >= 1 && shadow < 0.02f && !rowInside)
 				continue;
 			if (inside >= 1 && d < -2.5f)
 				continue;
 
+			const float blockLeft = flap.left + px * u;
+			const BRect block(blockLeft, rowTop, blockLeft + u - 1,
+				rowTop + u - 1);
 			if (region != NULL) {
-				region->Include(BRect(px, py, px, py));
+				region->Include(block);
 				continue;
 			}
 
 			const rgb_color under = mix(desktop, kBlack, shadow);
-			const rgb_color fill = mix(_TabColorAt(tab, py), kBlack,
+			const rgb_color fill = mix(_TabColorAt(tab, rowTop), kBlack,
 				0.3f * std::max(0.0f, std::min(1.0f, 2.5f + d)));
 
 			rgb_color color;
@@ -1330,7 +1418,7 @@ GonxDecorator::_FlapEdge(const BRect& flap, BRegion* region) const
 			color.blue = (uint8)roundf(fill.blue * inside + outline.blue * line
 				+ under.blue * outside);
 			color.alpha = 255;
-			fDrawingEngine->FillRect(BRect(px, py, px, py), color);
+			fDrawingEngine->FillRect(block, color);
 		}
 	}
 }
@@ -1356,9 +1444,10 @@ GonxDecorator::_IncludeFlap(BRegion* region, const Geometry& geometry) const
 	if (!flap.IsValid())
 		return;
 
-	for (float y = flap.top; y <= flap.bottom; y++) {
+	const float u = geometry.unit;
+	for (float y = flap.top; y <= flap.bottom; y += u) {
 		region->Include(BRect(flap.left + _FlapInset(flap, y), y, flap.right,
-			y));
+			y + u - 1));
 	}
 
 	_FlapEdge(flap, region);
@@ -1370,48 +1459,54 @@ GonxDecorator::_DrawFlap(BRect invalid)
 {
 	const Geometry geometry = _Geometry();
 	const BRect flap = _FlapRect(geometry);
+	const float u = geometry.unit;
 	// the shadow reaches three pixels past the flap
 	if (!flap.IsValid()
-		|| !invalid.Intersects(BRect(flap.left, flap.top, flap.right + 3,
-			flap.bottom + 3)))
+		|| !invalid.Intersects(BRect(flap.left, flap.top, flap.right + 3 * u,
+			flap.bottom + 3 * u)))
 		return;
 
 	const Tab* tab = static_cast<const Tab*>(fTabList.ItemAt(0));
 	const rgb_color outline = _TabOutline(tab);
 
-	for (float y = flap.top; y <= flap.bottom; y++) {
+	// row by row of the drawing's pixels, each u pixels high
+	for (float y = flap.top; y <= flap.bottom; y += u) {
+		const float rowBottom = y + u - 1;
 		const float inset = _FlapInset(flap, y);
 		const float left = flap.left + inset;
 
 		// the bottom row closes the flap over the frame's border
-		if (y == flap.bottom) {
-			fDrawingEngine->FillRect(BRect(left, y, flap.right, y), outline);
+		if (rowBottom >= flap.bottom) {
+			fDrawingEngine->FillRect(BRect(left, y, flap.right, rowBottom),
+				outline);
 			continue;
 		}
 
 		const rgb_color color = _TabColorAt(tab, y);
-		fDrawingEngine->FillRect(BRect(left, y, flap.right - 1, y), color);
+		fDrawingEngine->FillRect(BRect(left, y, flap.right - u, rowBottom),
+			color);
 
 		// outline: the left edge and its cut, joining this row's edge to the
 		// next row's, and the side facing the content
-		const float below = _FlapInset(flap, y + 1);
-		fDrawingEngine->FillRect(BRect(left, y,
-			flap.left + std::max(inset, below - 1), y), outline);
-		fDrawingEngine->FillRect(BRect(flap.right, y, flap.right, y),
+		const float below = _FlapInset(flap, y + u);
+		const float edge = flap.left + std::max(inset, below - u);
+			// where the outline's last block starts
+		fDrawingEngine->FillRect(BRect(left, y, edge + u - 1, rowBottom),
 			outline);
+		fDrawingEngine->FillRect(BRect(flap.right - u + 1, y, flap.right,
+			rowBottom), outline);
 		if (inset == 0 && below == 0) {
-			fDrawingEngine->FillRect(BRect(flap.left + 1, y, flap.left + 1,
-				y), mix(color, kWhite, 0.35f));
+			fDrawingEngine->FillRect(BRect(flap.left + u, y,
+				flap.left + 2 * u - 1, rowBottom), mix(color, kWhite, 0.35f));
 		} else {
 			// round the curve the edge is heavier, as in the concept
-			const float shade = flap.left + std::max(inset, below - 1) + 1;
-			fDrawingEngine->FillRect(BRect(shade, y, shade, y),
-				mix(color, kBlack, 0.3f));
+			fDrawingEngine->FillRect(BRect(edge + u, y, edge + 2 * u - 1,
+				rowBottom), mix(color, kBlack, 0.3f));
 		}
 
 		// the grip follows the cut down
-		_DrawHatch(tab, BRect(flap.left + std::max(inset, below - 1) + 2, y,
-			flap.right - 2, y));
+		_DrawHatch(tab, BRect(edge + 2 * u, y, flap.right - 2 * u,
+			rowBottom));
 	}
 
 	// redraw the rounded corner smoothly, with its shadow
@@ -1419,21 +1514,14 @@ GonxDecorator::_DrawFlap(BRect invalid)
 
 	// The content's top left corner is the frame's: its dark inner line
 	// curves round it between the tab's foot and the flap.
-	static const char* const kCorner[] = {
-		"BBBD",
-		"BBD.",
-		"BD..",
-		"D..."
-	};
 	const rgb_color base = _FrameColor(REGION_LEFT_BORDER);
 	for (int32 y = 0; y < 4; y++) {
 		for (int32 x = 0; x < 4; x++) {
-			const char pixel = kCorner[y][x];
+			const char pixel = kInnerCorner[y][x];
 			if (pixel == '.')
 				continue;
-			const float px = fFrame.left - 1 + x;
-			const float py = fFrame.top - 1 + y;
-			fDrawingEngine->FillRect(BRect(px, py, px, py),
+			fDrawingEngine->FillRect(
+				inner_corner_block(fFrame, u, false, false, x, y),
 				pixel == 'D' ? kFrameInnerDark : base);
 		}
 	}
@@ -1447,17 +1535,21 @@ GonxDecorator::_IncludeRounded(BRegion* region, BRect rect,
 	if (!rect.IsValid())
 		return;
 
-	const int32 rows = (int32)std::min(radius, floorf((rect.Height() + 1) / 2));
+	// in blocks of the drawing's pixels, as _DrawCornerOutlines() draws it
+	const float u = pixel_unit();
+	const float blocks = radius / u;
+	const int32 rows = (int32)std::min(blocks,
+		floorf((rect.Height() + 1) / u / 2));
 	for (int32 row = 0; row < rows; row++) {
-		const float inset = corner_inset(radius, row);
-		region->Include(BRect(rect.left + inset, rect.top + row,
-			rect.right - inset, rect.top + row));
-		region->Include(BRect(rect.left + inset, rect.bottom - row,
-			rect.right - inset, rect.bottom - row));
+		const float inset = corner_inset(blocks, row) * u;
+		region->Include(BRect(rect.left + inset, rect.top + row * u,
+			rect.right - inset, rect.top + row * u + u - 1));
+		region->Include(BRect(rect.left + inset, rect.bottom - row * u - u + 1,
+			rect.right - inset, rect.bottom - row * u));
 	}
-	if (rect.top + rows <= rect.bottom - rows) {
-		region->Include(BRect(rect.left, rect.top + rows, rect.right,
-			rect.bottom - rows));
+	if (rect.top + rows * u <= rect.bottom - rows * u) {
+		region->Include(BRect(rect.left, rect.top + rows * u, rect.right,
+			rect.bottom - rows * u));
 	}
 }
 
@@ -1470,19 +1562,24 @@ GonxDecorator::_IncludeRounded(BRegion* region, BRect rect,
 void
 GonxDecorator::_DrawCornerOutlines(float radius, rgb_color highlight)
 {
+	// in blocks of the drawing's pixels
+	const float u = pixel_unit();
 	const BRect& r = fBorderRect;
-	const int32 rows = (int32)std::min(radius, floorf((r.Height() + 1) / 2));
+	const PixelGrid g(r, u);
+	const float blocks = radius / u;
+	const int32 rows = (int32)std::min(blocks, floorf((r.Height() + 1) / u / 2));
 	const float half = rows / 2.0f;
 
 	for (int32 row = 0; row < rows; row++) {
-		const float inset = corner_inset(radius, row);
+		const float inset = corner_inset(blocks, row);
 		const float previous = row == 0 ? inset + 1
-			: corner_inset(radius, row - 1);
+			: corner_inset(blocks, row - 1);
 		const float end = std::max(inset, previous - 1);
 
 		for (int32 i = 0; i < 2; i++) {
 			const bool top = i == 0;
-			const float y = top ? r.top + row : r.bottom - row;
+			const float y = top ? g.Top(row) : g.BottomStart(row);
+			const float yEnd = y + u - 1;
 
 			// near the top edge the top's colours win, near the sides theirs
 			const rgb_color leftOutline = top || row >= half
@@ -1494,15 +1591,15 @@ GonxDecorator::_DrawCornerOutlines(float radius, rgb_color highlight)
 			const rgb_color rightInner = top && row < half
 				? highlight : kFrameEdgeDark;
 
-			fDrawingEngine->FillRect(BRect(r.left + inset, y, r.left + end, y),
-				leftOutline);
-			fDrawingEngine->FillRect(BRect(r.right - end, y, r.right - inset,
-				y), rightOutline);
+			fDrawingEngine->FillRect(BRect(g.Left(inset), y, g.LeftEnd(end),
+				yEnd), leftOutline);
+			fDrawingEngine->FillRect(BRect(g.RightStart(end), y,
+				g.Right(inset), yEnd), rightOutline);
 			if (row > 0) {
-				fDrawingEngine->FillRect(BRect(r.left + end + 1, y,
-					r.left + end + 1, y), leftInner);
-				fDrawingEngine->FillRect(BRect(r.right - end - 1, y,
-					r.right - end - 1, y), rightInner);
+				fDrawingEngine->FillRect(BRect(g.Left(end + 1), y,
+					g.LeftEnd(end + 1), yEnd), leftInner);
+				fDrawingEngine->FillRect(BRect(g.RightStart(end + 1), y,
+					g.Right(end + 1), yEnd), rightInner);
 			}
 		}
 	}
@@ -1516,16 +1613,7 @@ GonxDecorator::_DrawCornerOutlines(float radius, rgb_color highlight)
 void
 GonxDecorator::_DrawInnerCorners(rgb_color base)
 {
-	// relative to the corner of the dark line: 'B' body, 'D' dark line
-	static const char* const kCorner[] = {
-		"BBBD",
-		"BBD.",
-		"BD..",
-		"D..."
-	};
-
-	const BRect line(fFrame.left - 1, fFrame.top - 1, fFrame.right + 1,
-		fFrame.bottom + 1);
+	const float u = pixel_unit();
 	const bool knob = fTopTab->look == B_DOCUMENT_WINDOW_LOOK
 		&& (fTopTab->flags & B_NOT_RESIZABLE) == 0;
 
@@ -1537,12 +1625,11 @@ GonxDecorator::_DrawInnerCorners(rgb_color base)
 
 		for (int32 y = 0; y < 4; y++) {
 			for (int32 x = 0; x < 4; x++) {
-				const char pixel = kCorner[y][x];
+				const char pixel = kInnerCorner[y][x];
 				if (pixel == '.')
 					continue;
-				const float px = right ? line.right - x : line.left + x;
-				const float py = bottom ? line.bottom - y : line.top + y;
-				fDrawingEngine->FillRect(BRect(px, py, px, py),
+				fDrawingEngine->FillRect(
+					inner_corner_block(fFrame, u, right, bottom, x, y),
 					pixel == 'D' ? kFrameInnerDark : base);
 			}
 		}
@@ -1556,47 +1643,56 @@ GonxDecorator::_DrawInnerCorners(rgb_color base)
 void
 GonxDecorator::_DrawResizeGrip(const Geometry& geometry, rgb_color highlight)
 {
-	if (fBorderWidth < 4)
+	// counted in the drawing's pixels from the frame's bottom right corner
+	const float u = geometry.unit;
+	if (fBorderWidth / u < 4)
 		return;
 
-	const float length = roundf(12 * geometry.scale);
-	const float right = fBorderRect.right;
-	const float bottom = fBorderRect.bottom;
+	const float length = geometry.gripLength / u;
+	const PixelGrid g(fBorderRect, u);
 	const rgb_color dark = kFrameEdgeDark;
 
+	// a column \a k in from the right, from row \a from up from the bottom
+	// down to row \a to; and the same for a row
+	auto column = [&](float k, float from, float to, rgb_color color) {
+		fDrawingEngine->FillRect(BRect(g.RightStart(k), g.BottomStart(from),
+			g.Right(k), g.Bottom(to)), color);
+	};
+	auto row = [&](float k, float from, float to, rgb_color color) {
+		fDrawingEngine->FillRect(BRect(g.RightStart(from), g.BottomStart(k),
+			g.Right(to), g.Bottom(k)), color);
+	};
+
 	// down the right side, round the corner, along the bottom
-	fDrawingEngine->StrokeLine(BPoint(right - 3, bottom - length),
-		BPoint(right - 3, bottom - 5), dark);
-	fDrawingEngine->StrokeLine(BPoint(right - 2, bottom - length),
-		BPoint(right - 2, bottom - 4), highlight);
-	fDrawingEngine->StrokeLine(BPoint(right - 4, bottom - 4),
-		BPoint(right - 4, bottom - 4), dark);
-	fDrawingEngine->StrokeLine(BPoint(right - 3, bottom - 3),
-		BPoint(right - 3, bottom - 3), highlight);
-	fDrawingEngine->StrokeLine(BPoint(right - length, bottom - 3),
-		BPoint(right - 5, bottom - 3), dark);
-	fDrawingEngine->StrokeLine(BPoint(right - length, bottom - 2),
-		BPoint(right - 4, bottom - 2), highlight);
+	column(3, length, 5, dark);
+	column(2, length, 4, highlight);
+	column(4, 4, 4, dark);
+	column(3, 3, 3, highlight);
+	row(3, length, 5, dark);
+	row(2, length, 4, highlight);
 }
 
 
 void
 GonxDecorator::_IncludeTopRounded(BRegion* region, BRect rect,
-	float leftRadius, float rightRadius) const
+	float leftRadius, float rightRadius, float bottomRightRadius) const
 {
 	if (!rect.IsValid())
 		return;
 
-	const int32 rows = (int32)std::max(leftRadius, rightRadius);
-	int32 row = 0;
-	for (; row < rows && rect.top + row <= rect.bottom; row++) {
-		const float y = rect.top + row;
-		region->Include(BRect(rect.left + corner_inset(leftRadius, row), y,
-			rect.right - corner_inset(rightRadius, row), y));
+	// row by row as _FillTopRounded() fills it, in blocks of the drawing's
+	// pixels: a footprint that reaches past what is drawn leaves pixels
+	// nobody paints
+	const float u = pixel_unit();
+	const PixelGrid g(rect, u);
+	const int32 height = (int32)floorf((rect.Height() + 1) / u);
+	for (int32 row = 0; row < height; row++) {
+		const float insetLeft = corner_inset(leftRadius / u, row);
+		const float insetRight = std::max(corner_inset(rightRadius / u, row),
+			corner_inset(bottomRightRadius / u, height - 1 - row));
+		region->Include(BRect(g.Left(insetLeft), g.Top(row),
+			g.Right(insetRight), g.TopEnd(row)));
 	}
-	if (rect.top + row <= rect.bottom)
-		region->Include(BRect(rect.left, rect.top + row, rect.right,
-			rect.bottom));
 }
 
 
@@ -1607,13 +1703,16 @@ GonxDecorator::_IncludeShelf(BRegion* region, Tab* tab) const
 	if (!shelf.IsValid())
 		return;
 
-	// rows above the band: the right edge slopes down to meet it
-	const int32 rows = (int32)(fTopBorder.top - shelf.top);
+	// rows above the band: the right edge slopes down to meet it, in blocks
+	// of the drawing's pixels
+	const float u = pixel_unit();
+	const int32 rows = (int32)((fTopBorder.top - shelf.top) / u);
+	const float slope = tab->slope / u;
 	for (int32 row = 0; row < rows; row++) {
 		const float right = shelf.right
-			- roundf(tab->slope * (rows - 1 - row) / rows);
-		region->Include(BRect(shelf.left, shelf.top + row, right,
-			shelf.top + row));
+			- roundf(slope * (rows - 1 - row) / rows) * u;
+		region->Include(BRect(shelf.left, shelf.top + row * u, right,
+			shelf.top + row * u + u - 1));
 	}
 }
 
@@ -1630,22 +1729,31 @@ GonxDecorator::_FillTopRounded(BRect rect, float leftRadius,
 	if (!rect.IsValid())
 		return;
 
-	const int32 height = rect.IntegerHeight() + 1;
+	// row by row of the drawing's pixels, each a block u pixels square;
+	// insets and radii are counted in them
+	const float u = pixel_unit();
+	const PixelGrid g(rect, u);
+	leftRadius /= u;
+	rightRadius /= u;
+	bottomRightRadius /= u;
+
+	const int32 height = (int32)floorf((rect.Height() + 1) / u);
 	float previousLeft = 0;
 	float previousRight = 0;
 
 	for (int32 row = 0; row < height; row++) {
-		const float y = rect.top + row;
+		const float y = g.Top(row);
+		const float yEnd = g.TopEnd(row);
 		const float insetLeft = corner_inset(leftRadius, row);
 		const int32 fromBottom = height - 1 - row;
 		const float footInset = corner_inset(bottomRightRadius, fromBottom);
 		const float insetRight = std::max(corner_inset(rightRadius, row),
 			footInset);
-		const float left = rect.left + insetLeft;
-		const float right = rect.right - insetRight;
+		const float left = g.Left(insetLeft);
+		const float right = g.Right(insetRight);
 
 		if (row == 0) {
-			fDrawingEngine->FillRect(BRect(left, y, right, y), outline);
+			fDrawingEngine->FillRect(BRect(left, y, right, yEnd), outline);
 			previousLeft = insetLeft;
 			previousRight = insetRight;
 			continue;
@@ -1653,12 +1761,11 @@ GonxDecorator::_FillTopRounded(BRect rect, float leftRadius,
 
 		const rgb_color color = mix(top, bottom,
 			height > 1 ? (float)row / (height - 1) : 0);
-		fDrawingEngine->FillRect(BRect(left, y, right, y),
+		fDrawingEngine->FillRect(BRect(left, y, right, yEnd),
 			row == 1 ? highlight : color);
 
 		// outline runs that join this row's edge to the previous one
-		const float leftEnd = rect.left
-			+ std::max(insetLeft, previousLeft - 1);
+		const float leftEnd = std::max(insetLeft, previousLeft - 1);
 		// at the bottom right the curve heads inwards, so join to the row
 		// below instead
 		float rightJoin = std::max(insetRight, previousRight - 1);
@@ -1667,13 +1774,14 @@ GonxDecorator::_FillTopRounded(BRect rect, float leftRadius,
 				: corner_inset(bottomRightRadius, fromBottom - 1);
 			rightJoin = std::max(rightJoin, below - 1);
 		}
-		const float rightStart = rect.right - rightJoin;
-		fDrawingEngine->FillRect(BRect(left, y, leftEnd, y), outline);
-		fDrawingEngine->FillRect(BRect(rightStart, y, right, y), outline);
+		const float rightStart = g.RightStart(rightJoin);
+		fDrawingEngine->FillRect(BRect(left, y, g.LeftEnd(leftEnd), yEnd),
+			outline);
+		fDrawingEngine->FillRect(BRect(rightStart, y, right, yEnd), outline);
 
-		if (row > 1 && leftEnd + 1 < rightStart) {
-			fDrawingEngine->FillRect(BRect(leftEnd + 1, y, leftEnd + 1, y),
-				highlight);
+		if (row > 1 && g.LeftEnd(leftEnd + 1) < rightStart) {
+			fDrawingEngine->FillRect(BRect(g.Left(leftEnd + 1), y,
+				g.LeftEnd(leftEnd + 1), yEnd), highlight);
 		}
 
 		previousLeft = insetLeft;
@@ -1686,22 +1794,27 @@ void
 GonxDecorator::_DrawShelf(Tab* tab, rgb_color base, rgb_color outline,
 	rgb_color highlight)
 {
+	// row by row of the drawing's pixels, each u pixels high
+	const float u = pixel_unit();
 	const BRect& shelf = tab->shelfRect;
-	const int32 rows = (int32)(fTopBorder.top - shelf.top);
+	const int32 rows = (int32)((fTopBorder.top - shelf.top) / u);
+	const float slope = tab->slope / u;
 
 	float previousRight = shelf.right;
 	for (int32 row = 0; row < rows; row++) {
-		const float y = shelf.top + row;
+		const float y = shelf.top + row * u;
+		const float yEnd = y + u - 1;
 		const float right = shelf.right
-			- roundf(tab->slope * (rows - 1 - row) / rows);
+			- roundf(slope * (rows - 1 - row) / rows) * u;
 
 		if (row == 0) {
-			fDrawingEngine->FillRect(BRect(shelf.left, y, right, y), outline);
+			fDrawingEngine->FillRect(BRect(shelf.left, y, right, yEnd),
+				outline);
 		} else {
-			fDrawingEngine->FillRect(BRect(shelf.left, y, right, y),
+			fDrawingEngine->FillRect(BRect(shelf.left, y, right, yEnd),
 				row == 1 ? highlight : base);
-			fDrawingEngine->FillRect(BRect(std::min(previousRight + 1, right),
-				y, right, y), outline);
+			fDrawingEngine->FillRect(BRect(std::min(previousRight + 1,
+				right - u + 1), y, right, yEnd), outline);
 		}
 		previousRight = right;
 	}
@@ -1709,11 +1822,11 @@ GonxDecorator::_DrawShelf(Tab* tab, rgb_color base, rgb_color outline,
 	// Merge into the band: cover its top outline and highlight rows under
 	// the shelf, so only the slope separates the two.
 	for (int32 row = 0; row < 2; row++) {
-		const float y = fTopBorder.top + row;
+		const float y = fTopBorder.top + row * u;
 		if (y > shelf.bottom)
 			break;
 		fDrawingEngine->FillRect(BRect(shelf.left, y,
-			row == 0 ? shelf.right - 1 : shelf.right, y), base);
+			row == 0 ? shelf.right - u : shelf.right, y + u - 1), base);
 	}
 }
 
@@ -1726,23 +1839,43 @@ GonxDecorator::_DrawResizeKnob(rgb_color base)
 	if (!knob.IsValid())
 		return;
 
+	// its lines and ridges a pixel wide at 100%, scaled
+	const float u = pixel_unit();
+	const rgb_color line = mix(base, fOutlineColor, 0.7f);
 	fDrawingEngine->FillRect(knob, base);
-	fDrawingEngine->StrokeLine(knob.LeftTop(), knob.RightTop(),
-		mix(base, fOutlineColor, 0.7f));
-	fDrawingEngine->StrokeLine(knob.LeftTop(), knob.LeftBottom(),
-		mix(base, fOutlineColor, 0.7f));
+	fDrawingEngine->FillRect(BRect(knob.left, knob.top, knob.right,
+		knob.top + u - 1), line);
+	fDrawingEngine->FillRect(BRect(knob.left, knob.top, knob.left + u - 1,
+		knob.bottom), line);
 
 	if (!fTopTab->isFocused)
 		return;
 
 	// three ridges across the corner
 	const rgb_color light = mix(base, kWhite, 0.5f);
+	if (u <= 1) {
+		for (int32 i = 1; i <= 3; i++) {
+			const float d = i * 4;
+			fDrawingEngine->StrokeLine(BPoint(knob.right - d, knob.bottom),
+				BPoint(knob.right, knob.bottom - d), fOutlineColor);
+			fDrawingEngine->StrokeLine(BPoint(knob.right - d + 1, knob.bottom),
+				BPoint(knob.right, knob.bottom - d + 1), light);
+		}
+		return;
+	}
+
+	// a diagonal of blocks from column k from the right on the bottom row
+	// up to the right edge
+	const PixelGrid g(knob, u);
+	auto diagonal = [&](int32 k, rgb_color color) {
+		for (int32 t = 0; t <= k; t++) {
+			fDrawingEngine->FillRect(BRect(g.RightStart(k - t),
+				g.BottomStart(t), g.Right(k - t), g.Bottom(t)) & knob, color);
+		}
+	};
 	for (int32 i = 1; i <= 3; i++) {
-		const float d = i * 4;
-		fDrawingEngine->StrokeLine(BPoint(knob.right - d, knob.bottom),
-			BPoint(knob.right, knob.bottom - d), fOutlineColor);
-		fDrawingEngine->StrokeLine(BPoint(knob.right - d + 1, knob.bottom),
-			BPoint(knob.right, knob.bottom - d + 1), light);
+		diagonal(i * 4, fOutlineColor);
+		diagonal(i * 4 - 1, light);
 	}
 }
 
@@ -1763,7 +1896,8 @@ GonxDecorator::_DrawGlyph(BRect rect, const char* const* rows,
 
 	fDrawingEngine->FillRect(rect, _FrameColor(REGION_TOP_BORDER));
 
-	const int32 count = rect.Width() + 1 < 10 ? 8 : 10;
+	// the small glyph for a button under 10 of the drawing's pixels
+	const int32 count = (rect.Width() + 1) / pixel_unit() < 10 ? 8 : 10;
 	if (count == 8)
 		rows = smallRows;
 

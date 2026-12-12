@@ -28,6 +28,7 @@
 #include "PatternHandler.h"
 
 #include "LeopardButtons.h"
+#include "UIScale.h"
 
 
 #define GREY(level) { level, level, level, 255 }
@@ -71,6 +72,18 @@ grey(uint8 level)
 {
 	rgb_color color = { level, level, level, 255 };
 	return color;
+}
+
+
+/*!	How many pixels across one pixel of the 100% drawing is: a whole number at
+	the user interface scale, so that lines and buttons stay sharp; 1 where the
+	system has none.
+*/
+static float
+ui_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1;
 }
 
 
@@ -246,7 +259,8 @@ LeopardDecorator::_DoLayout()
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = 1;
+			// a line, a pixel wide at 100%
+			fBorderWidth = (int32)ui_unit();
 			break;
 
 		default:
@@ -255,14 +269,15 @@ LeopardDecorator::_DoLayout()
 	}
 
 	if (fBorderWidth > 0) {
-		fLeftBorder.Set(fFrame.left - 1, fFrame.top, fFrame.left - 1,
+		const float w = fBorderWidth;
+		fLeftBorder.Set(fFrame.left - w, fFrame.top, fFrame.left - 1,
 			fFrame.bottom);
-		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + 1,
+		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + w,
 			fFrame.bottom);
-		fTopBorder.Set(fFrame.left - 1, fFrame.top - 1, fFrame.right + 1,
+		fTopBorder.Set(fFrame.left - w, fFrame.top - w, fFrame.right + w,
 			fFrame.top - 1);
-		fBottomBorder.Set(fFrame.left - 1, fFrame.bottom + 1, fFrame.right + 1,
-			fFrame.bottom + 1);
+		fBottomBorder.Set(fFrame.left - w, fFrame.bottom + 1, fFrame.right + w,
+			fFrame.bottom + w);
 	} else {
 		fLeftBorder.Set(0, 0, -1, -1);
 		fRightBorder.Set(0, 0, -1, -1);
@@ -274,7 +289,8 @@ LeopardDecorator::_DoLayout()
 
 	if (_HasResizeCorner()) {
 		// the content's corner, as far in as a scroll bar's width
-		const float knob = roundf(kResizeCornerLength * _Scale()) + fBorderWidth;
+		const float knob = roundf(kResizeCornerLength * _Scale())
+			+ fBorderWidth - ui_unit() + 1;
 		fResizeRect.Set(fBottomBorder.right - knob,
 			fBottomBorder.bottom - knob, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -330,13 +346,17 @@ LeopardDecorator::_DrawFrame(BRect rect)
 
 	const rgb_color edge = IsFocus(fTopTab) ? kEdge : kInactiveEdge;
 	const BRect& r = fBorderRect;
+	const float w = fBorderWidth;
 
 	if (!_HasFullTitleBar())
-		fDrawingEngine->StrokeLine(r.LeftTop(), r.RightTop(), edge);
-	fDrawingEngine->StrokeLine(BPoint(r.left, r.top + 1), r.LeftBottom(), edge);
-	fDrawingEngine->StrokeLine(BPoint(r.right, r.top + 1), r.RightBottom(),
-		edge);
-	fDrawingEngine->StrokeLine(r.LeftBottom(), r.RightBottom(), edge);
+		fDrawingEngine->FillRect(BRect(r.left, r.top, r.right, r.top + w - 1),
+			edge);
+	fDrawingEngine->FillRect(BRect(r.left, r.top + w, r.left + w - 1,
+		r.bottom), edge);
+	fDrawingEngine->FillRect(BRect(r.right - w + 1, r.top + w, r.right,
+		r.bottom), edge);
+	fDrawingEngine->FillRect(BRect(r.left, r.bottom - w + 1, r.right,
+		r.bottom), edge);
 
 	if (_HasResizeCorner())
 		_DrawResizeCorner();
@@ -364,28 +384,33 @@ LeopardDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 		return;
 
 	// the shading, row by row, a little darker at its two ends so that a bar
-	// over a light window still has an edge
+	// over a light window still has an edge; its top and bottom rows and the
+	// ends a pixel wide at 100%
+	const float unit = ui_unit();
 	const BRect rows = t & invalid;
 	for (float y = rows.top; y <= rows.bottom; y++) {
 		const rgb_color color = _BarColor(tab, y);
 		fDrawingEngine->StrokeLine(BPoint(rows.left, y), BPoint(rows.right, y),
 			color);
-		if (y == t.top || y == t.bottom)
+		if (y < t.top + unit || y > t.bottom - unit)
 			continue;
 		rgb_color end = color;
 		end.red = end.green = end.blue = (uint8)(color.red * 0.86f);
-		if (rows.left == t.left)
-			fDrawingEngine->StrokeLine(BPoint(t.left, y), BPoint(t.left, y), end);
-		if (rows.right == t.right) {
-			fDrawingEngine->StrokeLine(BPoint(t.right, y), BPoint(t.right, y),
+		if (rows.left <= t.left + unit - 1) {
+			fDrawingEngine->FillRect(BRect(t.left, y, t.left + unit - 1, y),
+				end);
+		}
+		if (rows.right >= t.right - unit + 1) {
+			fDrawingEngine->FillRect(BRect(t.right - unit + 1, y, t.right, y),
 				end);
 		}
 	}
 
 	// between two tabs of a stack
 	if (t.left > fTitleBarRect.left) {
-		fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1),
-			BPoint(t.left, t.bottom - 1), grey(IsFocus(tab) ? 0x80 : 0xb0));
+		fDrawingEngine->FillRect(BRect(t.left, t.top + unit,
+			t.left + unit - 1, t.bottom - unit),
+			grey(IsFocus(tab) ? 0x80 : 0xb0));
 	}
 
 	_DrawTitle(tab, t);
@@ -416,7 +441,7 @@ LeopardDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 	float left = t.left + tab->textOffset;
 	float right = t.right - tab->textOffset;
 	if (fBeOSTabs && tab->zoomRect.IsValid())
-		right = tab->zoomRect.left - kTitleGap;
+		right = tab->zoomRect.left - _S(kTitleGap);
 
 	BPoint position;
 	position.x = floorf((t.left + t.right + 1 - width) / 2);
@@ -428,7 +453,7 @@ LeopardDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 
 	fDrawingEngine->SetHighColor(focus ? kEmboss : kInactiveEmboss);
 	fDrawingEngine->DrawString(tab->truncatedTitle, tab->truncatedTitleLength,
-		position + BPoint(0, 1));
+		position + BPoint(0, ui_unit()));
 	fDrawingEngine->SetHighColor(focus ? fFocusTextColor : fNonFocusTextColor);
 	fDrawingEngine->DrawString(tab->truncatedTitle, tab->truncatedTitleLength,
 		position);
@@ -761,7 +786,7 @@ LeopardDecorator::_TabWidth(const Decorator::Tab* tab) const
 	const float size = _ButtonSize();
 	const float edge = _ButtonEdge();
 
-	float width = 2 * edge + 2 * size + 4 * kTitleGap;
+	float width = 2 * edge + 2 * size + 4 * _S(kTitleGap);
 	const char* title = tab->title.String();
 	return width + ceilf(fDrawState.Font().StringWidth(title, strlen(title)));
 }
@@ -778,8 +803,21 @@ LeopardDecorator::_IsSmall() const
 float
 LeopardDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / (_IsSmall() ? 11.0f : 12.0f),
 		1.0f);
+}
+
+
+//!	\a value, in pixels at 100%, at the scale.
+float
+LeopardDecorator::_S(float value) const
+{
+	return roundf(value * _Scale());
 }
 
 
@@ -793,7 +831,7 @@ LeopardDecorator::_TitleHeight() const
 float
 LeopardDecorator::_ButtonSize() const
 {
-	return _IsSmall() ? kSmallButton : kLargeButton;
+	return (_IsSmall() ? kSmallButton : kLargeButton) * ui_unit();
 }
 
 
@@ -801,14 +839,14 @@ LeopardDecorator::_ButtonSize() const
 float
 LeopardDecorator::_ButtonEdge() const
 {
-	return _IsSmall() ? 5 : 7;
+	return _S(_IsSmall() ? 5 : 7);
 }
 
 
 float
 LeopardDecorator::_ButtonGap() const
 {
-	return _IsSmall() ? 5 : 7;
+	return _S(_IsSmall() ? 5 : 7);
 }
 
 
@@ -856,7 +894,8 @@ LeopardDecorator::_LayoutTabs()
 	float left = fBorderRect.left;
 	float width = fBorderRect.Width() + 1;
 	const float height = _TitleHeight();
-	const float bottom = fBorderRect.top;
+	// over the frame's top line, all of its rows
+	const float bottom = fBorderRect.top + fBorderWidth - 1;
 	const float top = bottom - height + 1;
 	if (fBeOSTabs && count == 1) {
 		Decorator::Tab* tab = fTabList.ItemAt(0);
@@ -893,14 +932,15 @@ LeopardDecorator::_LayoutTabs()
 					tabRight - edge, slot.bottom);
 			}
 			if (closable || zoomable)
-				reserved = edge + size + kTitleGap;
+				reserved = edge + size + _S(kTitleGap);
 		} else {
 			if (minimizable)
 				tab->minimizeRect = _ButtonSlot(tab, 1);
 			if (zoomable)
 				tab->zoomRect = _ButtonSlot(tab, 2);
 			if (closable || minimizable || zoomable)
-				reserved = _ButtonSlot(tab, 2).right + 1 - tabLeft + kTitleGap;
+				reserved = _ButtonSlot(tab, 2).right + 1 - tabLeft
+					+ _S(kTitleGap);
 		}
 
 		const float room = (tabRight - tabLeft + 1) - 2 * reserved;
@@ -935,13 +975,15 @@ LeopardDecorator::_BarColor(const Decorator::Tab* tab, float y) const
 {
 	const BRect& t = tab->tabRect;
 	const bool focus = IsFocus(const_cast<Decorator::Tab*>(tab));
-	if (y <= t.top)
+	// the top and bottom rows a pixel high at 100%
+	const float unit = ui_unit();
+	if (y < t.top + unit)
 		return grey(focus ? kBarTop : kInactiveBarTop);
-	if (y >= t.bottom)
+	if (y > t.bottom - unit)
 		return grey(focus ? kBarLine : kInactiveBarLine);
 
-	const float rows = std::max(1.0f, t.Height() - 2);
-	const float f = std::min(1.0f, (y - t.top - 1) / rows);
+	const float rows = std::max(1.0f, t.Height() - 2 * unit);
+	const float f = std::min(1.0f, (y - t.top - unit) / rows);
 	const float from = focus ? kBarShadeTop : kInactiveBarShadeTop;
 	const float to = focus ? kBarShadeBottom : kInactiveBarShadeBottom;
 	return grey((uint8)roundf(from + (to - from) * f));
@@ -952,10 +994,12 @@ void
 LeopardDecorator::_ExcludeCorner(BRegion* region, float x, float y,
 	int32 xDirection) const
 {
+	// each of its pixels a block unit pixels square
+	const float unit = ui_unit();
 	for (int32 row = 0; row < kCornerRows; row++) {
-		const float end = x + (kCorner[row] - 1) * xDirection;
-		region->Exclude(BRect(std::min(x, end), y + row, std::max(x, end),
-			y + row));
+		const float end = x + (kCorner[row] * unit - 1) * xDirection;
+		region->Exclude(BRect(std::min(x, end), y + row * unit,
+			std::max(x, end), y + row * unit + unit - 1));
 	}
 }
 
@@ -969,21 +1013,47 @@ LeopardDecorator::_DrawResizeCorner()
 	const float length = roundf(kResizeCornerLength * _Scale());
 	const BRect corner(fFrame.right - length + 1, fFrame.bottom - length + 1,
 		fFrame.right, fFrame.bottom);
+	// its lines and the grip's pixels blocks unit pixels square
+	const float unit = ui_unit();
 	fDrawingEngine->FillRect(corner, kCornerFace);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(), kCornerLine);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(),
-		kCornerLine);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top, corner.right,
+		corner.top + unit - 1), kCornerLine);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top,
+		corner.left + unit - 1, corner.bottom), kCornerLine);
 
 	if (!IsFocus(fTopTab))
 		return;
 
+	// the ridges' pixels, counted in from the corner's right and bottom; they
+	// take up 12 of its 14 pixels at 100%, so where the corner is smaller than
+	// that in blocks (at 150%), smaller blocks
+	const float grip = std::max(1.0f, std::min(unit,
+		floorf((length - 1) / 12)));
+	if (grip == 1) {
+		// as lines, which the drawing engine smooths as it did at 100%
+		for (int32 i = 0; i < 3; i++) {
+			const float offset = 3 + i * 4;
+			fDrawingEngine->StrokeLine(
+				BPoint(corner.right - offset, corner.bottom),
+				BPoint(corner.right, corner.bottom - offset), kGripDark);
+			fDrawingEngine->StrokeLine(
+				BPoint(corner.right - offset + 1, corner.bottom),
+				BPoint(corner.right, corner.bottom - offset + 1), kGripLight);
+		}
+		return;
+	}
 	for (int32 i = 0; i < 3; i++) {
-		const float offset = 3 + i * 4;
-		fDrawingEngine->StrokeLine(BPoint(corner.right - offset, corner.bottom),
-			BPoint(corner.right, corner.bottom - offset), kGripDark);
-		fDrawingEngine->StrokeLine(
-			BPoint(corner.right - offset + 1, corner.bottom),
-			BPoint(corner.right, corner.bottom - offset + 1), kGripLight);
+		const int32 offset = 3 + i * 4;
+		for (int32 x = 0; x <= offset; x++) {
+			const float right = corner.right - x * grip;
+			const float bottom = corner.bottom - (offset - x) * grip;
+			fDrawingEngine->FillRect(BRect(right - grip + 1,
+				bottom - grip + 1, right, bottom), kGripDark);
+			if (x < offset) {
+				fDrawingEngine->FillRect(BRect(right - grip + 1, bottom + 1,
+					right, bottom + grip), kGripLight);
+			}
+		}
 	}
 }
 
@@ -1004,10 +1074,15 @@ LeopardDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 
 	const int32 size = _IsSmall() ? kSmallButton : kLargeButton;
 	const uint32* pixels = _IsSmall() ? small : large;
+	// each of the picture's pixels a block unit pixels square, mixed with each
+	// row of the bar behind it
+	const int32 unit = (int32)ui_unit();
+	const float barBottom = tab->tabRect.bottom - unit;
 
-	for (int32 y = 0; y <= size; y++) {
-		const float rowY = rect.top + y;
-		if (rowY >= tab->tabRect.bottom)
+	for (int32 row = 0; row < (size + 1) * unit; row++) {
+		const int32 y = row / unit;
+		const float rowY = rect.top + row;
+		if (rowY > barBottom)
 			break;
 		const rgb_color under = _BarColor(tab, rowY);
 
@@ -1028,8 +1103,8 @@ LeopardDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 			if (x == 0)
 				runColor = color;
 			if (x == size || color != runColor) {
-				fDrawingEngine->FillRect(BRect(rect.left + start, rowY,
-					rect.left + x - 1, rowY), runColor);
+				fDrawingEngine->FillRect(BRect(rect.left + start * unit, rowY,
+					rect.left + x * unit - 1, rowY), runColor);
 				start = x;
 				runColor = color;
 			}
@@ -1072,8 +1147,9 @@ void
 LeopardDecorator::GetRoundedShape(std::vector<ShapeRect>& shape) const
 {
 	GetShape(shape);
-	RoundedDecorator::RoundShape(shape, fTopTab->look, kFrameCornerRadius,
-		kTabCornerRadius);
+	const int32 unit = (int32)ui_unit();
+	RoundedDecorator::RoundShape(shape, fTopTab->look,
+		kFrameCornerRadius * unit, kTabCornerRadius * unit);
 	// Leopard's windows are square at the bottom
 	if (!shape.empty() && _HasTitle()) {
 		shape[0].leftBottom = 0;

@@ -27,6 +27,7 @@
 #include "DrawingEngine.h"
 #include "DrawState.h"
 #include "PatternHandler.h"
+#include "UIScale.h"
 
 
 #define GREY(level) { level, level, level, 255 }
@@ -92,6 +93,16 @@ mix(rgb_color a, rgb_color b, float amount)
 	color.blue = (uint8)roundf(a.blue + (b.blue - a.blue) * amount);
 	color.alpha = 255;
 	return color;
+}
+
+
+//!	Fills from \a left, \a top to \a right, \a bottom, if that's a rectangle.
+static void
+fill(DrawingEngine* engine, float left, float top, float right, float bottom,
+	rgb_color color)
+{
+	if (left <= right && top <= bottom)
+		engine->FillRect(BRect(left, top, right, bottom), color);
 }
 
 
@@ -219,8 +230,9 @@ QNXDecorator::RegionAt(BPoint where, int32& tabIndex) const
 			|| fTopTab->look == B_FLOATING_WINDOW_LOOK
 			|| fTopTab->look == B_MODAL_WINDOW_LOOK
 			|| fTopTab->look == kLeftTitledWindowLook)) {
-		BRect resizeRect(BPoint(fBottomBorder.right - kBorderResizeLength,
-			fBottomBorder.bottom - kBorderResizeLength),
+		const float length = _U(kBorderResizeLength);
+		BRect resizeRect(BPoint(fBottomBorder.right - length,
+			fBottomBorder.bottom - length),
 			fBottomBorder.RightBottom());
 		if (resizeRect.Contains(where))
 			return REGION_RIGHT_BOTTOM_CORNER;
@@ -254,7 +266,7 @@ QNXDecorator::_DoLayout()
 		case B_MODAL_WINDOW_LOOK:
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
-			fBorderWidth = (int32)kBorder;
+			fBorderWidth = (int32)_U(kBorder);
 			break;
 
 		// menus and the like: a black line
@@ -271,7 +283,7 @@ QNXDecorator::_DoLayout()
 		const float w = fBorderWidth;
 		// a full title bar takes the place of the frame's top, all but the
 		// dark line over the content
-		const float top = _HasFullTitleBar() ? 1 : w;
+		const float top = _HasFullTitleBar() ? _U(1) : w;
 		fLeftBorder.Set(fFrame.left - w, fFrame.top, fFrame.left - 1,
 			fFrame.bottom);
 		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + w,
@@ -290,10 +302,11 @@ QNXDecorator::_DoLayout()
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
 	if (_HasResizeCorner()) {
-		// the content's corner, as far in as a scroll bar's width
-		const float knob = kResizeCornerLength + fBorderWidth;
-		fResizeRect.Set(fBottomBorder.right - knob,
-			fBottomBorder.bottom - knob, fBottomBorder.right,
+		// the content's corner, as far in as a scroll bar's width, and the
+		// frame round it: what _DrawResizeCorner() draws
+		const float knob = _S(kResizeCornerLength) + fBorderWidth;
+		fResizeRect.Set(fBottomBorder.right - knob + 1,
+			fBottomBorder.bottom - knob + 1, fBottomBorder.right,
 			fBottomBorder.bottom);
 	} else
 		fResizeRect.Set(0, 0, -1, -1);
@@ -352,61 +365,53 @@ QNXDecorator::_DrawFrame(BRect rect)
 		return;
 	}
 
+	// the 100% drawing, each of its pixels a block _Unit() pixels square
 	const bool fullBar = _HasFullTitleBar();
-	const float l = r.left, t = r.top, rt = r.right, b = r.bottom;
+	const PixelGrid g(r, _Unit());
+	DrawingEngine* e = fDrawingEngine;
 
 	// the ridge's face, then its lines
-	fDrawingEngine->FillRect(BRect(l + 2, t, l + 4, b - 2) & rect, kRidgeFace);
-	fDrawingEngine->FillRect(BRect(rt - 4, t, rt - 2, b - 2) & rect,
-		kRidgeFace);
-	fDrawingEngine->FillRect(BRect(l + 2, b - 4, rt - 2, b - 2) & rect,
-		kRidgeFace);
-	if (!fullBar) {
-		fDrawingEngine->FillRect(BRect(l + 2, t + 2, rt - 2, t + 4) & rect,
-			kRidgeFace);
-	}
+	fill(e, g.Left(2), g.Top(0), g.LeftEnd(4), g.Bottom(2), kRidgeFace);
+	fill(e, g.RightStart(4), g.Top(0), g.Right(2), g.Bottom(2), kRidgeFace);
+	fill(e, g.Left(2), g.BottomStart(4), g.Right(2), g.Bottom(2), kRidgeFace);
+	if (!fullBar)
+		fill(e, g.Left(2), g.Top(2), g.Right(2), g.TopEnd(4), kRidgeFace);
 
-	const float ridgeTop = fullBar ? t : t + 2;
+	const float ridgeTop = fullBar ? g.Top(0) : g.Top(2);
+	const float innerTop = fullBar ? g.Top(0) : g.Top(4);
 	// left: lit on its outer side, shaded on its inner
-	fDrawingEngine->StrokeLine(BPoint(l + 2, ridgeTop), BPoint(l + 2, b - 3),
-		kRidgeLight);
-	fDrawingEngine->StrokeLine(BPoint(l + 4, fullBar ? t : t + 4),
-		BPoint(l + 4, b - 5), kRidgeShade);
+	fill(e, g.Left(2), ridgeTop, g.LeftEnd(2), g.Bottom(3), kRidgeLight);
+	fill(e, g.Left(4), innerTop, g.LeftEnd(4), g.Bottom(5), kRidgeShade);
 	// right: lit on its inner side, shaded on its outer
-	fDrawingEngine->StrokeLine(BPoint(rt - 4, fullBar ? t : t + 4),
-		BPoint(rt - 4, b - 5), kRidgeLight);
-	fDrawingEngine->StrokeLine(BPoint(rt - 2, ridgeTop), BPoint(rt - 2, b - 2),
-		kRidgeShade);
+	fill(e, g.RightStart(4), innerTop, g.Right(4), g.Bottom(5), kRidgeLight);
+	fill(e, g.RightStart(2), ridgeTop, g.Right(2), g.Bottom(2), kRidgeShade);
 	// bottom: lit along its top, shaded along its bottom
-	fDrawingEngine->StrokeLine(BPoint(l + 4, b - 4), BPoint(rt - 4, b - 4),
-		kRidgeLight);
-	fDrawingEngine->StrokeLine(BPoint(l + 3, b - 2), BPoint(rt - 2, b - 2),
-		kRidgeShade);
+	fill(e, g.Left(4), g.BottomStart(4), g.Right(4), g.Bottom(4), kRidgeLight);
+	fill(e, g.Left(3), g.BottomStart(2), g.Right(2), g.Bottom(2), kRidgeShade);
 	if (!fullBar) {
-		fDrawingEngine->StrokeLine(BPoint(l + 2, t + 2), BPoint(rt - 3, t + 2),
-			kRidgeLight);
-		fDrawingEngine->StrokeLine(BPoint(l + 4, t + 4), BPoint(rt - 5, t + 4),
-			kRidgeShade);
+		fill(e, g.Left(2), g.Top(2), g.Right(3), g.TopEnd(2), kRidgeLight);
+		fill(e, g.Left(4), g.Top(4), g.Right(5), g.TopEnd(4), kRidgeShade);
 	}
 
 	// the outer lines
-	fDrawingEngine->StrokeLine(BPoint(l, t), BPoint(l, b), kBlack);
-	fDrawingEngine->StrokeLine(BPoint(rt, t), BPoint(rt, b), kBlack);
-	fDrawingEngine->StrokeLine(BPoint(l, b), BPoint(rt, b), kBlack);
-	fDrawingEngine->StrokeLine(BPoint(l + 1, t), BPoint(l + 1, b - 1), kOuter);
-	fDrawingEngine->StrokeLine(BPoint(rt - 1, t), BPoint(rt - 1, b - 1),
-		kOuter);
-	fDrawingEngine->StrokeLine(BPoint(l + 1, b - 1), BPoint(rt - 1, b - 1),
-		kOuter);
+	fill(e, g.Left(0), g.Top(0), g.LeftEnd(0), g.Bottom(0), kBlack);
+	fill(e, g.RightStart(0), g.Top(0), g.Right(0), g.Bottom(0), kBlack);
+	fill(e, g.Left(0), g.BottomStart(0), g.Right(0), g.Bottom(0), kBlack);
+	fill(e, g.Left(1), g.Top(0), g.LeftEnd(1), g.Bottom(1), kOuter);
+	fill(e, g.RightStart(1), g.Top(0), g.Right(1), g.Bottom(1), kOuter);
+	fill(e, g.Left(1), g.BottomStart(1), g.Right(1), g.Bottom(1), kOuter);
 	if (!fullBar) {
-		fDrawingEngine->StrokeLine(BPoint(l, t), BPoint(rt, t), kBlack);
-		fDrawingEngine->StrokeLine(BPoint(l + 1, t + 1), BPoint(rt - 1, t + 1),
-			kOuter);
+		fill(e, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), kBlack);
+		fill(e, g.Left(1), g.Top(1), g.Right(1), g.TopEnd(1), kOuter);
 	}
 
 	// the line round the content
-	fDrawingEngine->StrokeRect(BRect(l + 5, fullBar ? t : t + 5, rt - 5,
-		b - 5), kInner);
+	const float contentTop = fullBar ? g.Top(0) : g.Top(5);
+	fill(e, g.Left(5), contentTop, g.Right(5), contentTop + g.Unit() - 1,
+		kInner);
+	fill(e, g.Left(5), g.BottomStart(5), g.Right(5), g.Bottom(5), kInner);
+	fill(e, g.Left(5), contentTop, g.LeftEnd(5), g.Bottom(5), kInner);
+	fill(e, g.RightStart(5), contentTop, g.Right(5), g.Bottom(5), kInner);
 
 	if (_HasResizeCorner() || ((fTopTab->flags & B_NOT_RESIZABLE) == 0
 			&& fTopTab->look != B_BORDERED_WINDOW_LOOK))
@@ -447,47 +452,44 @@ QNXDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	const rgb_color shadeTop = shift(face, 0x0a);
 	const rgb_color shadeBottom = shift(face, -0x15);
 
-	fDrawingEngine->StrokeLine(t.LeftTop(), t.RightTop(), kBlack);
-	fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.top + 1),
-		BPoint(t.right - 1, t.top + 1), kOuter);
-	fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1), t.LeftBottom(),
-		kBlack);
-	fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.top + 2),
-		BPoint(t.left + 1, t.bottom), kOuter);
-	fDrawingEngine->StrokeLine(BPoint(t.right, t.top + 1), t.RightBottom(),
-		kBlack);
-	fDrawingEngine->StrokeLine(BPoint(t.right - 1, t.top + 2),
-		BPoint(t.right - 1, t.bottom), kOuter);
+	// the 100% drawing, each of its pixels a block _Unit() pixels square;
+	// rows the bar has more than that go to its shade
+	const PixelGrid g(t, _Unit());
+	const float u = g.Unit();
+	DrawingEngine* e = fDrawingEngine;
+	fill(e, g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0), kBlack);
+	fill(e, g.Left(1), g.Top(1), g.Right(1), g.TopEnd(1), kOuter);
+	fill(e, g.Left(0), g.Top(1), g.LeftEnd(0), g.Bottom(0), kBlack);
+	fill(e, g.Left(1), g.Top(2), g.LeftEnd(1), g.Bottom(0), kOuter);
+	fill(e, g.RightStart(0), g.Top(1), g.Right(0), g.Bottom(0), kBlack);
+	fill(e, g.RightStart(1), g.Top(2), g.Right(1), g.Bottom(0), kOuter);
 
 	const float gadgets = _GadgetsWidth(tab);
 	// the blue, from inside the outer lines to the panel
-	const float left = t.left + 2;
-	const float right = gadgets > 0 ? t.right - gadgets - 1 : t.right - 2;
-	if (right > left) {
-		const float y = t.top + 2;
-		fDrawingEngine->StrokeLine(BPoint(left, y), BPoint(right, y), light);
-		fDrawingEngine->StrokeLine(BPoint(left, y + 1), BPoint(right, y + 1),
-			face);
-		fDrawingEngine->StrokeLine(BPoint(left, y + 2), BPoint(right, y + 2),
-			dark);
-		fDrawingEngine->StrokeLine(BPoint(left, y + 3), BPoint(right, y + 3),
-			face);
-		const float first = y + 4;
-		const float last = t.bottom - 1;
-		for (float row = first; row <= last; row++) {
-			if (row < invalid.top || row > invalid.bottom)
+	const float left = g.Left(2);
+	const float right = gadgets > 0 ? t.right - gadgets : g.Right(2) + 1;
+		// where the blue ends, past its last column
+	if (right - 1 > left) {
+		fill(e, left, g.Top(2), right - 1, g.TopEnd(2), light);
+		fill(e, left, g.Top(3), right - 1, g.TopEnd(3), face);
+		fill(e, left, g.Top(4), right - 1, g.TopEnd(4), dark);
+		fill(e, left, g.Top(5), right - 1, g.TopEnd(5), face);
+		// a shade a row of blocks at a time
+		const float first = g.Top(6);
+		const float last = g.Bottom(1);
+		const float rows = ceilf((last - first + 1) / u);
+		for (float row = first; row <= last; row += u) {
+			const float rowEnd = std::min(row + u - 1, last);
+			if (rowEnd < invalid.top || row > invalid.bottom)
 				continue;
-			const float amount = last > first ? (row - first) / (last - first)
-				: 0;
-			fDrawingEngine->StrokeLine(BPoint(left, row), BPoint(right, row),
+			const float amount = rows > 1
+				? floorf((row - first) / u) / (rows - 1) : 0;
+			fill(e, left, row, right - 1, rowEnd,
 				mix(shadeTop, shadeBottom, amount));
 		}
-		fDrawingEngine->StrokeLine(BPoint(left, t.bottom),
-			BPoint(right, t.bottom), dark);
-		fDrawingEngine->StrokeLine(BPoint(left, y), BPoint(left, t.bottom - 1),
-			light);
-		fDrawingEngine->StrokeLine(BPoint(right, y + 1),
-			BPoint(right, t.bottom), dark);
+		fill(e, left, g.BottomStart(0), right - 1, g.Bottom(0), dark);
+		fill(e, left, g.Top(2), left + u - 1, g.Bottom(1), light);
+		fill(e, right - u, g.Top(3), right - 1, g.Bottom(0), dark);
 	}
 
 	_DrawMenuBox(tab, face);
@@ -505,7 +507,7 @@ QNXDecorator::_GadgetsWidth(const Decorator::Tab* tab) const
 		&tab->closeRect };
 	for (int32 i = 0; i < 3; i++) {
 		if (boxes[i]->IsValid())
-			return tab->tabRect.right - boxes[i]->left + 6;
+			return tab->tabRect.right - boxes[i]->left + _U(6);
 	}
 	return 0;
 }
@@ -517,35 +519,36 @@ QNXDecorator::_GadgetsWidth(const Decorator::Tab* tab) const
 void
 QNXDecorator::_DrawMenuBox(const Decorator::Tab* tab, rgb_color face)
 {
+	// the 100% drawing, each of its pixels a block _Unit() pixels square
 	const BRect& t = tab->tabRect;
-	const BRect well(t.left + 5, t.top + 6, t.left + 17, t.top + 17);
-	if (well.right >= t.right - _GadgetsWidth(tab) - 2)
+	const float u = _Unit();
+	const BPoint origin(t.left, t.top + _ArtOffset());
+	auto pixels = [&](float x0, float y0, float x1, float y1, rgb_color c) {
+		fill(fDrawingEngine, origin.x + x0 * u, origin.y + y0 * u,
+			origin.x + (x1 + 1) * u - 1, origin.y + (y1 + 1) * u - 1, c);
+	};
+	// the well, from 5, 6 to 17, 17 at 100%
+	const float l = 5, tp = 6, r = 17, b = 17;
+	if (origin.x + (r + 1) * u - 1 >= t.right - _GadgetsWidth(tab) - 2 * u)
 		return;
 
-	fDrawingEngine->StrokeLine(well.LeftTop(), well.RightTop(),
-		shift(face, -0x1e));
-	fDrawingEngine->StrokeLine(well.LeftTop(), well.LeftBottom(),
-		shift(face, -0x1e));
-	fDrawingEngine->StrokeLine(well.LeftBottom(), well.RightBottom(),
-		shift(face, 0x1e));
-	fDrawingEngine->StrokeLine(BPoint(well.right, well.top + 1),
-		well.RightBottom(), shift(face, 0x1e));
+	pixels(l, tp, r, tp, shift(face, -0x1e));
+	pixels(l, tp, l, b, shift(face, -0x1e));
+	pixels(l, b, r, b, shift(face, 0x1e));
+	pixels(r, tp + 1, r, b, shift(face, 0x1e));
 
-	const BRect box(well.left + 1, well.top + 1, well.right - 1,
-		well.bottom - 1);
-	fDrawingEngine->StrokeRect(box, kMenuEdge);
+	const BRect box(l + 1, tp + 1, r - 1, b - 1);
+	pixels(box.left, box.top, box.right, box.top, kMenuEdge);
+	pixels(box.left, box.bottom, box.right, box.bottom, kMenuEdge);
+	pixels(box.left, box.top, box.left, box.bottom, kMenuEdge);
+	pixels(box.right, box.top, box.right, box.bottom, kMenuEdge);
+	// three bars, each three rows: lit, its face, shaded
 	for (int32 i = 0; i < 3; i++) {
 		const float y = box.top + 1 + i * 3;
-		if (y + 2 >= box.bottom + 1)
-			break;
-		fDrawingEngine->StrokeLine(BPoint(box.left + 1, y),
-			BPoint(box.right - 1, y), kMenuLight);
-		fDrawingEngine->StrokeLine(BPoint(box.left + 1, y + 1),
-			BPoint(box.right - 1, y + 1), kMenuFace);
-		if (y + 2 < box.bottom) {
-			fDrawingEngine->StrokeLine(BPoint(box.left + 1, y + 2),
-				BPoint(box.right - 1, y + 2), kMenuDark);
-		}
+		pixels(box.left + 1, y, box.right - 1, y, kMenuLight);
+		pixels(box.left + 1, y + 1, box.right - 1, y + 1, kMenuFace);
+		if (y + 2 < box.bottom)
+			pixels(box.left + 1, y + 2, box.right - 1, y + 2, kMenuDark);
 	}
 }
 
@@ -563,14 +566,15 @@ QNXDecorator::_TitleRect(const Decorator::Tab* tab) const
 		tab->truncatedTitleLength);
 
 	const float left = t.left + tab->textOffset;
-	const float right = t.right - _GadgetsWidth(tab) - 6;
+	const float right = t.right - _GadgetsWidth(tab) - _U(6);
 	float x = floorf((left + right + 1 - width) / 2);
 	x = std::max(left, std::min(x, right - width));
 	// in the middle of the shaded rows
-	const float top = t.top + 5;
-	const float space = t.bottom - 1 - top;
+	const float top = t.top + _U(5);
+		// the bar's four rows over its shade
+	const float space = t.bottom - _U(1) - top;
 	const float baseline = floorf(top + (space + fontHeight.ascent
-		- fontHeight.descent) / 2 + 1);
+		- fontHeight.descent) / 2 + _U(1));
 	return BRect(x, baseline - ceilf(fontHeight.ascent), x + ceilf(width) - 1,
 		baseline);
 }
@@ -598,46 +602,42 @@ QNXDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 void
 QNXDecorator::_DrawGadgets(Decorator::Tab* tab, const BRect& invalid)
 {
+	// the 100% drawing, each of its pixels a block _Unit() pixels square
 	const BRect& t = tab->tabRect;
-	const float width = _GadgetsWidth(tab);
-	const float left = t.right - width;
-	const float top = t.top + 2;
+	const PixelGrid g(t, _Unit());
+	const float u = g.Unit();
+	DrawingEngine* e = fDrawingEngine;
+	const float left = t.right - _GadgetsWidth(tab);
+	const float top = g.Top(2);
 
-	fDrawingEngine->StrokeLine(BPoint(left, top), BPoint(left, t.bottom),
-		kOuter);
-	fDrawingEngine->StrokeLine(BPoint(left + 1, top),
-		BPoint(left + 1, t.bottom), kPanelShade);
+	fill(e, left, top, left + u - 1, g.Bottom(0), kOuter);
+	fill(e, left + u, top, left + 2 * u - 1, g.Bottom(0), kPanelShade);
 	// white rows round a shade from darker at the top to lighter at the
-	// bottom, a grey row and a dark one under them
-	const float right = t.right - 4;
-	fDrawingEngine->StrokeLine(BPoint(left + 2, top), BPoint(right, top),
-		kRidgeLight);
-	const float first = top + 1;
-	const float last = t.bottom - 3;
-	for (float row = first; row <= last; row++) {
-		const float amount = last > first ? (row - first) / (last - first) : 0;
-		fDrawingEngine->StrokeLine(BPoint(left + 2, row), BPoint(right, row),
+	// bottom, a grey row and a dark one under them; the frame's ridge goes
+	// on round the bar's end
+	const float from = left + 2 * u;
+	const float right = g.Right(4);
+	fill(e, from, top, right, g.TopEnd(2), kRidgeLight);
+	const float first = g.Top(3);
+	const float last = g.Bottom(3);
+	const float rows = ceilf((last - first + 1) / u);
+	for (float row = first; row <= last; row += u) {
+		const float amount = rows > 1 ? floorf((row - first) / u) / (rows - 1)
+			: 0;
+		fill(e, from, row, right, std::min(row + u - 1, last),
 			mix(kPanelTop, kPanelBottom, amount));
 	}
-	fDrawingEngine->StrokeLine(BPoint(left + 2, t.bottom - 2),
-		BPoint(right, t.bottom - 2), kRidgeLight);
-	fDrawingEngine->StrokeLine(BPoint(left + 2, t.bottom - 1),
-		BPoint(right, t.bottom - 1), kPanelFoot);
-	fDrawingEngine->StrokeLine(BPoint(left + 2, t.bottom),
-		BPoint(right, t.bottom), kPanelShade);
-	// the frame's ridge, on round the bar's end
-	fDrawingEngine->StrokeLine(BPoint(t.right - 3, top),
-		BPoint(t.right - 3, t.bottom), kRidgeFace);
-	fDrawingEngine->StrokeLine(BPoint(t.right - 2, top),
-		BPoint(t.right - 2, t.bottom), kRidgeShade);
+	fill(e, from, g.BottomStart(2), right, g.Bottom(2), kRidgeLight);
+	fill(e, from, g.BottomStart(1), right, g.Bottom(1), kPanelFoot);
+	fill(e, from, g.BottomStart(0), right, g.Bottom(0), kPanelShade);
+	fill(e, g.RightStart(3), top, g.Right(3), g.Bottom(0), kRidgeFace);
+	fill(e, g.RightStart(2), top, g.Right(2), g.Bottom(0), kRidgeShade);
 
 	if (tab->closeRect.IsValid()
 		&& (tab->zoomRect.IsValid() || tab->minimizeRect.IsValid())) {
-		const float x = tab->closeRect.left - 4;
-		fDrawingEngine->StrokeLine(BPoint(x, top), BPoint(x, t.bottom - 1),
-			kGroove);
-		fDrawingEngine->StrokeLine(BPoint(x + 1, top),
-			BPoint(x + 1, t.bottom - 1), kRidgeLight);
+		const float x = tab->closeRect.left - _U(4);
+		fill(e, x, top, x + u - 1, g.Bottom(1), kGroove);
+		fill(e, x + u, top, x + 2 * u - 1, g.Bottom(1), kRidgeLight);
 	}
 
 	_DrawButtons(tab, invalid);
@@ -758,7 +758,7 @@ QNXDecorator::_UpdateFont(DesktopSettings& settings)
 	// Photon's titles are in its plain face, no larger than the bar has room
 	ServerFont font;
 	settings.GetDefaultPlainFont(font);
-	font.SetSize(std::min(font.Size(), 12.0f));
+	font.SetSize(std::min(font.Size(), 12.0f * _Scale()));
 
 	font.SetFlags(B_FORCE_ANTIALIASING);
 	font.SetSpacing(B_STRING_SPACING);
@@ -907,14 +907,14 @@ QNXDecorator::_HasFullTitleBar() const
 float
 QNXDecorator::_TabWidth(const Decorator::Tab* tab) const
 {
-	float width = 18 + 8 + 8;
+	float width = _U(18 + 8 + 8);
 	if ((tab->flags & B_NOT_CLOSABLE) == 0)
-		width += 20;
+		width += _U(20);
 	if ((tab->flags & B_NOT_ZOOMABLE) == 0)
-		width += 16 + 10;
+		width += _U(16 + 10);
 	if ((tab->flags & B_NOT_MINIMIZABLE) == 0)
-		width += 16;
-	width += 6;
+		width += _U(16);
+	width += _U(6);
 	const char* title = tab->title.String();
 	return width + ceilf(fDrawState.Font().StringWidth(title, strlen(title)));
 }
@@ -931,35 +931,82 @@ QNXDecorator::_IsSmall() const
 float
 QNXDecorator::_Scale() const
 {
-	return 1;
+	// Renku: the user interface scale
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? scale : 1;
+}
+
+
+//!	\a value, in pixels at 100%, at the scale.
+float
+QNXDecorator::_S(float value) const
+{
+	return roundf(value * _Scale());
+}
+
+
+/*!	How many pixels across one pixel of the 100% drawings is: the scale,
+	rounded to a whole number so that they keep their lines sharp.
+*/
+float
+QNXDecorator::_Unit() const
+{
+	return std::max(1.0f, roundf(_Scale()));
+}
+
+
+//!	\a value, in pixels of the 100% drawings, at the scale.
+float
+QNXDecorator::_U(float value) const
+{
+	return value * _Unit();
+}
+
+
+/*!	The rows the bar has more than its 100% drawing: where the scale rounds
+	down to the unit, the bar still grows with the title's font, and its
+	shade takes the extra rows.
+*/
+float
+QNXDecorator::_BarExtra() const
+{
+	return std::max(0.0f, _S(kTitleHeight) - _U(kTitleHeight));
+}
+
+
+//!	How far down the bar's pictures sit: in the middle of its extra rows.
+float
+QNXDecorator::_ArtOffset() const
+{
+	return floorf(_BarExtra() / 2);
 }
 
 
 float
 QNXDecorator::_TitleHeight() const
 {
-	return kTitleHeight;
+	return _U(kTitleHeight) + _BarExtra();
 }
 
 
 float
 QNXDecorator::_ButtonSize() const
 {
-	return kBox;
+	return _U(kBox);
 }
 
 
 float
 QNXDecorator::_ButtonEdge() const
 {
-	return 8;
+	return _U(8);
 }
 
 
 float
 QNXDecorator::_ButtonGap() const
 {
-	return 3;
+	return _U(3);
 }
 
 
@@ -975,9 +1022,10 @@ BRect
 QNXDecorator::_ButtonSlot(const Decorator::Tab* tab, int32 slot) const
 {
 	const BRect& t = tab->tabRect;
-	const float top = t.top + 5;
+	const float top = t.top + _U(5) + _ArtOffset();
 	const float right = t.right - _ButtonEdge();
-	return BRect(right - kBox + 1, top, right, top + kBox - 1);
+	const float box = _ButtonSize();
+	return BRect(right - box + 1, top, right, top + box - 1);
 }
 
 
@@ -1010,7 +1058,8 @@ QNXDecorator::_LayoutTabs()
 	const float height = _TitleHeight();
 	// a full bar ends over the content's dark line; a tab, on the frame's
 	// dark grey line
-	const float bottom = fBeOSTabs ? fBorderRect.top + 1 : fBorderRect.top - 1;
+	const float bottom = fBeOSTabs ? fBorderRect.top + _U(2) - 1
+		: fBorderRect.top - 1;
 	const float top = bottom - height + 1;
 	if (fBeOSTabs && count == 1) {
 		Decorator::Tab* tab = fTabList.ItemAt(0);
@@ -1018,7 +1067,7 @@ QNXDecorator::_LayoutTabs()
 		left += std::min(tab->tabLocation, width - tabWidth);
 		width = tabWidth;
 	}
-	const float minTitle = 32;
+	const float minTitle = _U(32);
 
 	float minimum = 0;
 	for (int32 i = 0; i < count; i++) {
@@ -1038,20 +1087,22 @@ QNXDecorator::_LayoutTabs()
 		tab->minimizeRect.Set(0, 0, -1, -1);
 		if (closable) {
 			tab->closeRect = slot;
-			slot.OffsetBy(-(kBox + (zoomable || minimizable ? 10 : 3)), 0);
+			slot.OffsetBy(-(_ButtonSize()
+				+ _U(zoomable || minimizable ? 10 : 3)), 0);
 		}
 		if (zoomable) {
 			tab->zoomRect = slot;
-			slot.OffsetBy(-(kBox + _ButtonGap()), 0);
+			slot.OffsetBy(-(_ButtonSize() + _ButtonGap()), 0);
 		}
 		if (minimizable)
 			tab->minimizeRect = slot;
 
 		const float gadgets = _GadgetsWidth(tab);
 		// the title keeps clear of the menu box, and the panel
-		const float reserved = 18 + 6;
-		const float room = (tabRight - tabLeft + 1) - reserved - gadgets - 6;
-		const float taken = reserved + gadgets + 6;
+		const float reserved = _U(18 + 6);
+		const float room = (tabRight - tabLeft + 1) - reserved - gadgets
+			- _U(6);
+		const float taken = reserved + gadgets + _U(6);
 
 		tab->tabOffset = (uint32)(tabLeft - fBorderRect.left);
 		tab->textOffset = reserved;
@@ -1085,28 +1136,32 @@ QNXDecorator::_DrawResizeCorner()
 {
 	const rgb_color face = IsFocus(fTopTab) ? fFocusTabColor
 		: fNonFocusTabColor;
-	const BRect& r = fBorderRect;
-	const float rt = r.right, b = r.bottom;
-
-	// the right side's ridge and the bottom's, up and along nine pixels
-	fDrawingEngine->FillRect(BRect(rt - 4, b - 9, rt - 2, b - 2), face);
-	fDrawingEngine->FillRect(BRect(rt - 9, b - 4, rt - 2, b - 2), face);
-	fDrawingEngine->StrokeLine(BPoint(rt - 9, b - 4), BPoint(rt - 5, b - 4),
+	// the right side's ridge and the bottom's, up and along nine pixels of
+	// the 100% drawing, each of them a block _Unit() pixels square
+	const PixelGrid g(fBorderRect, _Unit());
+	DrawingEngine* e = fDrawingEngine;
+	fill(e, g.RightStart(4), g.BottomStart(9), g.Right(2), g.Bottom(2), face);
+	fill(e, g.RightStart(9), g.BottomStart(4), g.Right(2), g.Bottom(2), face);
+	fill(e, g.RightStart(9), g.BottomStart(4), g.Right(5), g.Bottom(4),
 		shift(face, -0x1c));
-	fDrawingEngine->StrokeLine(BPoint(rt - 4, b - 9), BPoint(rt - 4, b - 4),
+	fill(e, g.RightStart(4), g.BottomStart(9), g.Right(4), g.Bottom(4),
 		shift(face, -0x1c));
-	fDrawingEngine->StrokeLine(BPoint(rt - 9, b - 2), BPoint(rt - 2, b - 2),
+	fill(e, g.RightStart(9), g.BottomStart(2), g.Right(2), g.Bottom(2),
 		shift(face, -0x3c));
-	fDrawingEngine->StrokeLine(BPoint(rt - 2, b - 9), BPoint(rt - 2, b - 2),
+	fill(e, g.RightStart(2), g.BottomStart(9), g.Right(2), g.Bottom(2),
 		shift(face, -0x3c));
 
 	if (!_HasResizeCorner())
 		return;
-	const BRect corner(fFrame.right - kResizeCornerLength + 1,
-		fFrame.bottom - kResizeCornerLength + 1, fFrame.right, fFrame.bottom);
+	const float length = _S(kResizeCornerLength);
+	const BRect corner(fFrame.right - length + 1, fFrame.bottom - length + 1,
+		fFrame.right, fFrame.bottom);
 	fDrawingEngine->FillRect(corner, kCorner);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(), kInner);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(), kInner);
+	// its lines a pixel wide at 100%
+	const float u = g.Unit();
+	fill(e, corner.left, corner.top, corner.right, corner.top + u - 1, kInner);
+	fill(e, corner.left, corner.top, corner.left + u - 1, corner.bottom,
+		kInner);
 }
 
 
@@ -1120,21 +1175,34 @@ void
 QNXDecorator::_DrawBox(Decorator::Tab* tab, bool direct, BRect rect,
 	bool pressed, glyph glyph)
 {
-	if (!rect.IsValid() || rect.Width() < 12)
+	if (!rect.IsValid() || rect.Width() < _ButtonSize() - 1)
 		return;
 
 	const bool copyToFront = fDrawingEngine->CopyToFrontEnabled();
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
-	const float l = rect.left, t = rect.top, r = rect.right, b = rect.bottom;
+	// drawn on the 13 x 13 pixel grid of 100%, each pixel of it scaled onto
+	// rect, so l, t, r and b are grid positions
+	const float l = 0, t = 0, r = kBox - 1, b = kBox - 1;
+	const float scale = (rect.Width() + 1) / kBox;
+	const BPoint origin = rect.LeftTop();
 	const int dim = pressed ? -0x24 : 0;
 	auto grey = [dim](int level) {
 		const uint8 value = (uint8)std::max(0, std::min(255, level + dim));
 		const rgb_color color = { value, value, value, 255 };
 		return color;
 	};
-	auto line = [this](float x0, float y0, float x1, float y1, rgb_color c) {
-		fDrawingEngine->StrokeLine(BPoint(x0, y0), BPoint(x1, y1), c);
+	auto line = [&](float x0, float y0, float x1, float y1, rgb_color c) {
+		fDrawingEngine->FillRect(BRect(origin.x + floorf(x0 * scale),
+			origin.y + floorf(y0 * scale),
+			origin.x + floorf((x1 + 1) * scale) - 1,
+			origin.y + floorf((y1 + 1) * scale) - 1), c);
+	};
+	auto stroke = [&](BRect frame, rgb_color c) {
+		line(frame.left, frame.top, frame.right, frame.top, c);
+		line(frame.left, frame.bottom, frame.right, frame.bottom, c);
+		line(frame.left, frame.top, frame.left, frame.bottom, c);
+		line(frame.right, frame.top, frame.right, frame.bottom, c);
 	};
 
 	// the well
@@ -1142,7 +1210,7 @@ QNXDecorator::_DrawBox(Decorator::Tab* tab, bool direct, BRect rect,
 	line(l - 1, t - 1, l - 1, b + 1, kWellDark);
 	line(l, b + 1, r + 1, b + 1, kWellLight);
 	line(r + 1, t - 1, r + 1, b, kWellLight);
-	fDrawingEngine->StrokeRect(rect, kBoxEdge);
+	stroke(BRect(l, t, r, b), kBoxEdge);
 
 	// a shaded face, inside the edge from l + 1 to r - 1 and t + 1 to b - 1:
 	// from \a top to \a bottom, lit along its left and shaded along its right
@@ -1213,7 +1281,7 @@ QNXDecorator::_DrawBox(Decorator::Tab* tab, bool direct, BRect rect,
 			line(well.left, well.bottom, well.right, well.bottom, grey(0xec));
 			const BRect square(well.left + 1, well.top + 1, well.right - 1,
 				well.bottom - 1);
-			fDrawingEngine->StrokeRect(square, kBoxEdge);
+			stroke(square, kBoxEdge);
 			line(square.left + 1, square.top + 1, square.right - 1,
 				square.top + 1, grey(0xbf));
 			line(square.left + 1, square.top + 1, square.left + 1,

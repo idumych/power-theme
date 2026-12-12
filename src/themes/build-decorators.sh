@@ -652,7 +652,9 @@ for item in $todo; do
 	resources=$(echo "$entry" | cut -d: -f6)
 	if [ "$kind" = decorators ]; then
 		label="$name window borders"
-		kindflags=$flags
+		# UIScale.h
+		kindflags="$flags -I$source/controllook-kit
+			-I$source/src/controllook-kit"
 		link=$decorLink
 	else
 		label="$name controls"

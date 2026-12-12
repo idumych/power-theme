@@ -17,10 +17,15 @@
 
 #include <GradientLinear.h>
 #include <InterfaceDefs.h>
+#include <MenuBar.h>
+#include <MenuField.h>
 #include <Polygon.h>
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
+
+#include "MenuMargins.h"
+#include "UIScale.h"
 
 
 namespace BPrivate {
@@ -185,6 +190,15 @@ begin_alpha(BView* view)
 }
 
 
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
+}
+
+
 static BGradientLinear
 face_gradient(const Gel& gel, const BRect& rect, orientation orientation)
 {
@@ -205,11 +219,11 @@ face_gradient(const Gel& gel, const BRect& rect, orientation orientation)
 
 
 /*!	A gel shape: a soft shadow below it, its outline and its face. The rect is
-	the outline's.
+	the outline's. The outline and the shadow are \a unit pixels wide.
 */
 static void
 draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
-	orientation orientation = B_HORIZONTAL, bool shadow = true)
+	orientation orientation = B_HORIZONTAL, bool shadow = true, float unit = 1)
 {
 	if (!rect.IsValid())
 		return;
@@ -222,7 +236,7 @@ draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
 
 	if (shadow) {
 		view->SetHighColor(with_alpha(kBlack, 34));
-		view->FillRoundRect(rect.OffsetByCopy(0, 1), radius, radius);
+		view->FillRoundRect(rect.OffsetByCopy(0, unit), radius, radius);
 	}
 
 	BGradientLinear outline;
@@ -237,10 +251,11 @@ draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
 	}
 	view->FillRoundRect(rect, radius, radius, outline);
 
-	const BRect face = rect.InsetByCopy(1, 1);
+	const BRect face = rect.InsetByCopy(unit, unit);
 	if (face.IsValid()) {
-		view->FillRoundRect(face, std::max(0.0f, radius - 1),
-			std::max(0.0f, radius - 1), face_gradient(gel, face, orientation));
+		view->FillRoundRect(face, std::max(0.0f, radius - unit),
+			std::max(0.0f, radius - unit),
+			face_gradient(gel, face, orientation));
 	}
 
 	view->PopState();
@@ -248,14 +263,15 @@ draw_gel(BView* view, BRect rect, float radius, const Gel& gel,
 
 
 static void
-draw_gel_ellipse(BView* view, BRect rect, const Gel& gel, bool shadow = true)
+draw_gel_ellipse(BView* view, BRect rect, const Gel& gel, bool shadow = true,
+	float unit = 1)
 {
 	view->PushState();
 	begin_alpha(view);
 
 	if (shadow) {
 		view->SetHighColor(with_alpha(kBlack, 34));
-		view->FillEllipse(rect.OffsetByCopy(0, 1));
+		view->FillEllipse(rect.OffsetByCopy(0, unit));
 	}
 
 	BGradientLinear outline;
@@ -265,7 +281,7 @@ draw_gel_ellipse(BView* view, BRect rect, const Gel& gel, bool shadow = true)
 	outline.SetEnd(rect.LeftBottom());
 	view->FillEllipse(rect, outline);
 
-	const BRect face = rect.InsetByCopy(1, 1);
+	const BRect face = rect.InsetByCopy(unit, unit);
 	view->FillEllipse(face, face_gradient(gel, face, B_HORIZONTAL));
 
 	view->PopState();
@@ -472,7 +488,11 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 5 : 2;
+	// what a default button grows by, 3 at 100%
+	const float growth = isDefault ? client_default_button_growth() : 0;
+	// the outline and the shadow are a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const float inset = 2 * unit + growth;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -483,10 +503,9 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 
 	BRect shape(rect);
-	if (isDefault)
-		shape.InsetBy(3, 3);
+	shape.InsetBy(growth, growth);
 	// room for the shadow below
-	shape.bottom--;
+	shape.bottom -= unit;
 
 	// a frame that's been split carries its shape on past what's open
 	const float radius = button_radius(shape);
@@ -501,14 +520,15 @@ LeopardControlLook::DrawButtonFrame(BView* view, BRect& rect,
 		: (isDefault || down) ? accent_gel() : kWhiteGel;
 	if (down && !disabled)
 		gel = pressed(gel);
-	draw_gel(view, shape, radius, gel);
+	draw_gel(view, shape, radius, gel, B_HORIZONTAL, true, unit);
 
 	if ((flags & B_FOCUSED) != 0 && !disabled) {
 		view->PushState();
 		begin_alpha(view);
 		view->SetHighColor(with_alpha(kFocusInner, 200));
 		view->SetPenSize(1);
-		view->StrokeRoundRect(shape, radius, radius);
+		for (int32 i = 0; i < (int32)unit; i++)
+			view->StrokeRoundRect(shape.InsetByCopy(i, i), radius - i, radius - i);
 		view->PopState();
 	}
 
@@ -558,9 +578,10 @@ LeopardControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		gel = pressed(gel);
 
 	// the face inside the outline the frame drew, as it drew it
-	BRect face(rect.InsetByCopy(-1, -1));
+	const float unit = client_ui_unit();
+	BRect face(rect.InsetByCopy(-unit, -unit));
 	face.bottom = std::min(face.bottom, rect.bottom);
-	const float radius = std::max(0.0f, button_radius(face) - 1);
+	const float radius = std::max(0.0f, button_radius(face) - unit);
 	BRect shape(face);
 	if ((borders & B_LEFT_BORDER) == 0)
 		shape.left -= radius + 1;
@@ -586,11 +607,12 @@ LeopardControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_triangle(view, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom), B_DOWN_ARROW, (flags & B_DISABLED) != 0
-			? grey(0xa8) : kBlack, 2.5f);
+	draw_triangle(view, BRect(area.right - 12 * unit, area.top,
+		area.right - 2 * unit, area.bottom), B_DOWN_ARROW,
+		(flags & B_DISABLED) != 0 ? grey(0xa8) : kBlack, 2.5f * unit);
 	view->PopState();
 }
 
@@ -634,13 +656,78 @@ LeopardControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 }
 
 
+/*!	A menu field's gel on \a shape, white, with a blue one at its right end
+	holding two arrows when it has a \a popupIndicator. Its lines are \a unit
+	pixels wide. Returns where the indicator starts, or shape's right end.
+*/
+static float
+draw_menu_field_gel(BView* view, const BRect& shape, uint32 flags,
+	bool popupIndicator, float unit)
+{
+	const bool disabled = (flags & BControlLook::B_DISABLED) != 0;
+
+	draw_gel(view, shape, kMenuFieldRadius, disabled ? kDisabledGel : kWhiteGel,
+		B_HORIZONTAL, true, unit);
+	if (!popupIndicator)
+		return shape.right;
+
+	BRect indicator(shape);
+	indicator.left = indicator.right - kIndicatorWidth * unit;
+	if (!disabled) {
+		view->PushState();
+		view->ClipToRect(indicator);
+		const bool open = (flags & (BControlLook::B_ACTIVATED
+			| BControlLook::B_CLICKED)) != 0;
+		const Gel& accent = accent_gel();
+		draw_gel(view, shape, kMenuFieldRadius,
+			open ? pressed(accent) : accent, B_HORIZONTAL, false, unit);
+		view->PopState();
+	}
+	view->PushState();
+	view->SetHighColor(disabled ? grey(0xb4) : grey(0x5a));
+	view->FillRect(BRect(indicator.left, shape.top + unit,
+		indicator.left + unit - 1, shape.bottom - unit));
+	view->PopState();
+
+	const rgb_color arrows = disabled ? grey(0xa8) : kBlack;
+	const float middle = floorf((indicator.top + indicator.bottom) / 2);
+	BRect arrow(indicator.left + unit, middle - 6 * unit, indicator.right,
+		middle - unit);
+	draw_triangle(view, arrow, BControlLook::B_UP_ARROW, arrows,
+		2.5f * unit);
+	arrow.OffsetBy(0, 7 * unit);
+	draw_triangle(view, arrow, BControlLook::B_DOWN_ARROW, arrows,
+		2.5f * unit);
+
+	return indicator.left;
+}
+
+
 void
 LeopardControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
-	// the field's background draws the whole gel; this keeps Haiku's inset,
-	// which the label is laid out in
+	// The field's background draws the whole gel, but the menu bar it is
+	// drawn in clips the outline, which lies in the two pixels (BMenuField's
+	// kVMargin) between the bar and the field: draw it here as well.
+	BMenuField* field = dynamic_cast<BMenuField*>(view);
+	BMenuBar* menuBar = field != NULL ? field->MenuBar() : NULL;
+	if (menuBar != NULL && ShouldDraw(view, rect, updateRect)) {
+		// the bar reserves room for the indicator on the right
+		float left, top, right, bottom;
+		MenuMargins(menuBar).GetItemMargins(&left, &top, &right, &bottom);
+
+		view->PushState();
+		BRect shape(rect);
+		shape.bottom--;
+		view->ClipToRect(shape.InsetByCopy(0, -1));
+		draw_menu_field_gel(view, shape, flags, right > left,
+			client_ui_unit());
+		view->PopState();
+	}
+
+	// this keeps Haiku's inset, which the label is laid out in
 	rect.InsetBy(2, 2);
 }
 
@@ -654,43 +741,18 @@ LeopardControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	const bool disabled = (flags & B_DISABLED) != 0;
-
 	view->PushState();
 
 	// the gel goes back out to where the frame would have been
 	BRect shape(rect.InsetByCopy(-2, -2));
 	shape.bottom--;
 	view->ClipToRect(shape.InsetByCopy(0, -1));
-	draw_gel(view, shape, kMenuFieldRadius, disabled ? kDisabledGel : kWhiteGel);
-
-	if (popupIndicator) {
-		BRect indicator(shape);
-		indicator.left = indicator.right - kIndicatorWidth;
-		if (!disabled) {
-			view->PushState();
-			view->ClipToRect(indicator);
-			const bool open = (flags & (B_ACTIVATED | B_CLICKED)) != 0;
-			const Gel& accent = accent_gel();
-			draw_gel(view, shape, kMenuFieldRadius,
-				open ? pressed(accent) : accent, B_HORIZONTAL, false);
-			view->PopState();
-		}
-		view->PushState();
-		view->SetHighColor(disabled ? grey(0xb4) : grey(0x5a));
-		view->FillRect(BRect(indicator.left, shape.top + 1, indicator.left,
-			shape.bottom - 1));
-		view->PopState();
-
-		const rgb_color arrows = disabled ? grey(0xa8) : kBlack;
-		const float middle = floorf((indicator.top + indicator.bottom) / 2);
-		BRect arrow(indicator.left + 1, middle - 6, indicator.right, middle - 1);
-		draw_triangle(view, arrow, B_UP_ARROW, arrows, 2.5f);
-		arrow.OffsetBy(0, 7);
-		draw_triangle(view, arrow, B_DOWN_ARROW, arrows, 2.5f);
-
-		rect.right = indicator.left - 2;
-	}
+	// its lines a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const float indicator = draw_menu_field_gel(view, shape, flags,
+		popupIndicator, unit);
+	if (popupIndicator)
+		rect.right = indicator - 2 * unit;
 
 	view->PopState();
 }
@@ -790,7 +852,9 @@ LeopardControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	view->PushState();
 
-	const float radius = std::min(4.0f, floorf(rect.Height() / 2));
+	// its outline a pixel wide at 100%, the stripes 7 wide every 16
+	const float unit = client_ui_unit();
+	const float radius = std::min(4.0f * unit, floorf(rect.Height() / 2));
 	Gel track = kWhiteGel;
 	track.outlineTop = grey(0x8c);
 	track.outlineBottom = grey(0xa4);
@@ -799,8 +863,8 @@ LeopardControlLook::DrawStatusBar(BView* view, BRect& rect,
 	track.middleDark = grey(0xf6);
 	track.bottom = grey(0xff);
 	BRect shape(rect);
-	shape.bottom--;
-	draw_gel(view, shape, radius, track);
+	shape.bottom -= unit;
+	draw_gel(view, shape, radius, track, B_HORIZONTAL, true, unit);
 
 	if (progressPosition > rect.left + 1) {
 		BRect bar(shape);
@@ -819,16 +883,17 @@ LeopardControlLook::DrawStatusBar(BView* view, BRect& rect,
 				gel.outlineTop = mix(barColor, kBlack, 0.55f);
 				gel.outlineBottom = mix(barColor, kBlack, 0.4f);
 			}
-			draw_gel(view, shape, radius, gel, B_HORIZONTAL, false);
+			draw_gel(view, shape, radius, gel, B_HORIZONTAL, false, unit);
 
 			// the stripes, leaning to the right
 			begin_alpha(view);
 			view->SetHighColor(with_alpha(kWhite, 56));
 			const float height = bar.Height();
-			for (float x = bar.left - height; x < bar.right; x += 16) {
+			for (float x = bar.left - height; x < bar.right; x += 16 * unit) {
 				BPoint points[4] = {
-					BPoint(x, bar.bottom), BPoint(x + 7, bar.bottom),
-					BPoint(x + 7 + height, bar.top), BPoint(x + height, bar.top)
+					BPoint(x, bar.bottom), BPoint(x + 7 * unit, bar.bottom),
+					BPoint(x + 7 * unit + height, bar.top),
+					BPoint(x + height, bar.top)
 				};
 				view->FillPolygon(points, 4);
 			}
@@ -858,9 +923,11 @@ LeopardControlLook::DrawCheckBox(BView* view, BRect& rect,
 	if (down && !disabled)
 		gel = pressed(on ? gel : accent_gel());
 
+	// the outline and the shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect box(rect);
-	box.bottom--;
-	draw_gel(view, box, 3, gel);
+	box.bottom -= unit;
+	draw_gel(view, box, 3 * unit, gel, B_HORIZONTAL, true, unit);
 
 	view->PushState();
 	begin_alpha(view);
@@ -868,8 +935,8 @@ LeopardControlLook::DrawCheckBox(BView* view, BRect& rect,
 	const float size = box.Width() + 1;
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
 		const float middle = floorf((box.top + box.bottom) / 2);
-		view->FillRect(BRect(box.left + roundf(size * 0.25f), middle - 1,
-			box.right - roundf(size * 0.25f), middle + 1));
+		view->FillRect(BRect(box.left + roundf(size * 0.25f), middle - unit,
+			box.right - roundf(size * 0.25f), middle + 2 * unit - 1));
 	} else if ((flags & B_ACTIVATED) != 0) {
 		// a tick, reaching a little out past the box's top right
 		view->SetPenSize(std::max(1.8f, size / 7));
@@ -899,10 +966,12 @@ LeopardControlLook::DrawRadioButton(BView* view, BRect& rect,
 	if (down && !disabled)
 		gel = pressed(on ? gel : accent_gel());
 
+	// the outline and the shadow a pixel wide at 100%
+	const float unit = client_ui_unit();
 	BRect ball(rect);
-	ball.bottom--;
+	ball.bottom -= unit;
 	ball.right = ball.left + ball.Height();
-	draw_gel_ellipse(view, ball, gel);
+	draw_gel_ellipse(view, ball, gel, true, unit);
 
 	if (on) {
 		view->PushState();
@@ -929,7 +998,11 @@ LeopardControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(kScrollBorder);
-	view->StrokeRect(rect);
+	// as wide as the border BScrollBar leaves: the scale, rounded down
+	const int32 width = (int32)floorf(std::max(1.0f, client_ui_scale())
+		+ 0.001f);
+	for (int32 i = 0; i < width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 	view->PopState();
 }
 
@@ -963,23 +1036,31 @@ LeopardControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	}
 	view->FillRect(rect, gradient);
 
+	// the line and the arrow's size a pixel and three at 100%
+	const float unit = client_ui_unit();
+	const float line = unit - 1;
 	view->SetHighColor(grey(0x9e));
 	switch (direction) {
 		case B_UP_ARROW:
-			view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
+			view->FillRect(BRect(rect.left, rect.bottom - line, rect.right,
+				rect.bottom));
 			break;
 		case B_DOWN_ARROW:
-			view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top));
+			view->FillRect(BRect(rect.left, rect.top, rect.right,
+				rect.top + line));
 			break;
 		case B_LEFT_ARROW:
-			view->FillRect(BRect(rect.right, rect.top, rect.right, rect.bottom));
+			view->FillRect(BRect(rect.right - line, rect.top, rect.right,
+				rect.bottom));
 			break;
 		case B_RIGHT_ARROW:
-			view->FillRect(BRect(rect.left, rect.top, rect.left, rect.bottom));
+			view->FillRect(BRect(rect.left, rect.top, rect.left + line,
+				rect.bottom));
 			break;
 	}
 
-	draw_triangle(view, rect, direction, disabled ? grey(0xa8) : kArrow, 3);
+	draw_triangle(view, rect, direction, disabled ? grey(0xa8) : kArrow,
+		3 * unit);
 
 	view->PopState();
 }
@@ -1043,17 +1124,19 @@ LeopardControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 
 	if (!disabled) {
 		BRect thumb(rect);
+		const float inset = client_ui_unit();
 		if (orientation == B_VERTICAL)
-			thumb.InsetBy(1, 0);
+			thumb.InsetBy(inset, 0);
 		else
-			thumb.InsetBy(0, 1);
+			thumb.InsetBy(0, inset);
 		const float radius = floorf((orientation == B_VERTICAL
 			? thumb.Width() : thumb.Height()) / 2) + 1;
 		Gel gel = accent_gel();
 		if ((flags & B_ACTIVATED) != 0)
 			gel = pressed(gel);
 		draw_gel(view, thumb, radius, gel,
-			orientation == B_VERTICAL ? B_VERTICAL : B_HORIZONTAL, false);
+			orientation == B_VERTICAL ? B_VERTICAL : B_HORIZONTAL, false,
+			inset);
 	}
 
 	view->PopState();
@@ -1063,7 +1146,7 @@ LeopardControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 LeopardControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 15;
+	return roundf(15 * client_ui_scale());
 }
 
 
@@ -1082,13 +1165,15 @@ LeopardControlLook::DrawSliderBar(BView* view, BRect rect,
 	view->PushState();
 	begin_alpha(view);
 
+	// five pixels across at 100%
+	const float unit = client_ui_unit();
 	BRect bar(rect);
 	if (orientation == B_HORIZONTAL) {
-		bar.top = floorf((rect.top + rect.bottom) / 2) - 2;
-		bar.bottom = bar.top + 4;
+		bar.top = floorf((rect.top + rect.bottom) / 2) - 2 * unit;
+		bar.bottom = bar.top + 5 * unit - 1;
 	} else {
-		bar.left = floorf((rect.left + rect.right) / 2) - 2;
-		bar.right = bar.left + 4;
+		bar.left = floorf((rect.left + rect.right) / 2) - 2 * unit;
+		bar.right = bar.left + 5 * unit - 1;
 	}
 
 	BGradientLinear gradient;
@@ -1103,12 +1188,12 @@ LeopardControlLook::DrawSliderBar(BView* view, BRect rect,
 		gradient.SetStart(bar.LeftTop());
 		gradient.SetEnd(bar.RightTop());
 	}
-	view->FillRoundRect(bar, 2, 2, gradient);
+	view->FillRoundRect(bar, 2 * unit, 2 * unit, gradient);
 
 	// an application's fill colour, when it has one
 	if (fillColor != base && fillColor != ui_color(B_PANEL_BACKGROUND_COLOR)) {
 		view->SetHighColor(with_alpha(fillColor, 160));
-		view->FillRoundRect(bar.InsetByCopy(1, 1), 1, 1);
+		view->FillRoundRect(bar.InsetByCopy(unit, unit), unit, unit);
 	}
 
 	view->PopState();
@@ -1129,10 +1214,14 @@ LeopardControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	if ((flags & B_ACTIVATED) != 0 && !disabled)
 		gel = pressed(gel);
 
-	const float size = std::min(16.0f, std::min(rect.Width(), rect.Height()));
+	// 16 pixels across at 100%, its outline and shadow a pixel wide
+	const float unit = client_ui_unit();
+	const float size = std::min(16.0f * unit,
+		std::min(rect.Width(), rect.Height()));
 	const float x = floorf((rect.left + rect.right - size) / 2);
 	const float y = floorf((rect.top + rect.bottom - size) / 2);
-	draw_gel_ellipse(view, BRect(x, y, x + size - 1, y + size - 1), gel);
+	draw_gel_ellipse(view, BRect(x, y, x + size - 1, y + size - 1), gel, true,
+		unit);
 }
 
 
@@ -1155,20 +1244,22 @@ LeopardControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	view->PushState();
 	begin_alpha(view);
 
+	// its sizes in pixels at 100%, times unit
+	const float unit = client_ui_unit();
 	BRect r(rect);
-	r.bottom--;
+	r.bottom -= unit;
 	BPoint points[5];
 	if (orientation == B_HORIZONTAL) {
-		const float tip = std::min(6.0f, floorf(r.Width() / 2));
-		points[0] = BPoint(r.left + 2, r.top);
-		points[1] = BPoint(r.right - 2, r.top);
+		const float tip = std::min(6.0f * unit, floorf(r.Width() / 2));
+		points[0] = BPoint(r.left + 2 * unit, r.top);
+		points[1] = BPoint(r.right - 2 * unit, r.top);
 		points[2] = BPoint(r.right, r.bottom - tip);
 		points[3] = BPoint((r.left + r.right) / 2, r.bottom);
 		points[4] = BPoint(r.left, r.bottom - tip);
 	} else {
-		const float tip = std::min(6.0f, floorf(r.Height() / 2));
-		points[0] = BPoint(r.left, r.top + 2);
-		points[1] = BPoint(r.left, r.bottom - 2);
+		const float tip = std::min(6.0f * unit, floorf(r.Height() / 2));
+		points[0] = BPoint(r.left, r.top + 2 * unit);
+		points[1] = BPoint(r.left, r.bottom - 2 * unit);
 		points[2] = BPoint(r.right - tip, r.bottom);
 		points[3] = BPoint(r.right, (r.top + r.bottom) / 2);
 		points[4] = BPoint(r.right - tip, r.top);
@@ -1176,7 +1267,7 @@ LeopardControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 
 	view->SetHighColor(with_alpha(kBlack, 34));
 	BPolygon shadow(points, 5);
-	shadow.MapTo(shadow.Frame(), shadow.Frame().OffsetByCopy(0, 1));
+	shadow.MapTo(shadow.Frame(), shadow.Frame().OffsetByCopy(0, unit));
 	view->FillPolygon(&shadow);
 
 	BGradientLinear outline;
@@ -1192,8 +1283,9 @@ LeopardControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	for (int32 i = 0; i < 5; i++) {
 		BPoint toward = centre - points[i];
 		const float length = sqrtf(toward.x * toward.x + toward.y * toward.y);
-		inner[i] = length > 0 ? points[i] + BPoint(toward.x / length * 1.4f,
-			toward.y / length * 1.4f) : points[i];
+		inner[i] = length > 0 ? points[i] + BPoint(
+			toward.x / length * 1.4f * unit, toward.y / length * 1.4f * unit)
+			: points[i];
 	}
 	view->FillPolygon(inner, 5, face_gradient(gel, r, B_HORIZONTAL));
 
@@ -1212,37 +1304,39 @@ LeopardControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// two lines, each a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
 	}
 
 	view->PushState();
 
 	const bool disabled = (flags & B_DISABLED) != 0;
-	const BRect line = rect.InsetByCopy(1, 1);
+	const BRect line = rect.InsetByCopy(unit, unit);
 	if ((flags & B_FOCUSED) != 0 && !disabled) {
 		view->SetHighColor(kFocusOuter);
-		view->StrokeRect(rect);
+		stroke_rect(view, rect, unit);
 		view->SetHighColor(kFocusInner);
-		view->StrokeRect(line);
+		stroke_rect(view, line, unit);
 	} else {
+		const PixelGrid g(line, unit);
 		view->SetHighColor(base);
-		view->StrokeRect(rect);
+		stroke_rect(view, rect, unit);
 		view->SetHighColor(disabled ? grey(0xc8) : kFieldSide);
-		view->StrokeRect(line);
+		stroke_rect(view, line, unit);
 		view->SetHighColor(disabled ? grey(0xb8) : kFieldTop);
-		view->FillRect(BRect(line.left, line.top, line.right, line.top));
+		view->FillRect(BRect(g.Left(0), g.Top(0), g.Right(0), g.TopEnd(0)));
 		if (!disabled) {
 			view->SetHighColor(kFieldShadow);
-			view->FillRect(BRect(line.left + 1, line.top + 1, line.right - 1,
-				line.top + 1));
+			view->FillRect(BRect(g.Left(1), g.Top(1), g.Right(1), g.TopEnd(1)));
 		}
 	}
 
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 
@@ -1307,8 +1401,10 @@ LeopardControlLook::DrawTabFrame(BView* view, BRect& rect,
 	view->FillRect(rect);
 
 	if (borderStyle != B_NO_BORDER) {
+		// a pixel high at 100%
 		view->SetHighColor(kGroupTop);
-		view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+		view->FillRect(BRect(rect.left, rect.bottom - client_ui_unit() + 1,
+			rect.right, rect.bottom));
 	}
 	view->PopState();
 }
@@ -1325,11 +1421,14 @@ LeopardControlLook::_DrawSegment(BView* view, const BRect& rect, bool active,
 	view->SetHighColor(ui_color(B_PANEL_BACKGROUND_COLOR));
 	view->FillRect(rect);
 
-	// over the page's line, a little in from the tab's top
-	BRect segment(rect.left, rect.top + 2, rect.right, rect.bottom - 1);
+	// over the page's line, a little in from the tab's top; its sizes in
+	// pixels at 100%, times unit
+	const float unit = client_ui_unit();
+	BRect segment(rect.left, rect.top + 2 * unit, rect.right,
+		rect.bottom - unit);
 	view->ClipToRect(BRect(rect.left, rect.top, rect.right, rect.bottom));
 
-	const float radius = 5;
+	const float radius = 5 * unit;
 	BRect shape(segment);
 	if (index != first)
 		shape.left -= radius + 1;
@@ -1342,15 +1441,16 @@ LeopardControlLook::_DrawSegment(BView* view, const BRect& rect, bool active,
 
 	// the page's line, where it shows beside a rounded end
 	view->SetHighColor(kGroupTop);
-	view->StrokeLine(rect.LeftBottom(), rect.RightBottom());
+	view->FillRect(BRect(rect.left, rect.bottom - unit + 1, rect.right,
+		rect.bottom));
 
-	draw_gel(view, shape, radius, gel);
+	draw_gel(view, shape, radius, gel, B_HORIZONTAL, true, unit);
 
 	// the line between two segments
 	if (index != first) {
 		view->SetHighColor(grey(0x70));
-		view->FillRect(BRect(segment.left, segment.top + 1, segment.left,
-			segment.bottom - 1));
+		view->FillRect(BRect(segment.left, segment.top + unit,
+			segment.left + unit - 1, segment.bottom - unit));
 	}
 
 	view->PopState();
@@ -1377,10 +1477,11 @@ LeopardControlLook::DrawActiveTab(BView* view, BRect& rect,
 	if (ShouldDraw(view, rect, updateRect))
 		_DrawSegment(view, rect, true, flags, index, first, last);
 
-	rect.top += 3;
-	rect.bottom -= 2;
-	rect.left += 4;
-	rect.right -= 4;
+	const float unit = client_ui_unit();
+	rect.top += 3 * unit;
+	rect.bottom -= 2 * unit;
+	rect.left += 4 * unit;
+	rect.right -= 4 * unit;
 }
 
 
@@ -1404,10 +1505,11 @@ LeopardControlLook::DrawInactiveTab(BView* view, BRect& rect,
 	if (ShouldDraw(view, rect, updateRect))
 		_DrawSegment(view, rect, false, flags, index, first, last);
 
-	rect.top += 3;
-	rect.bottom -= 2;
-	rect.left += 4;
-	rect.right -= 4;
+	const float unit = client_ui_unit();
+	rect.top += 3 * unit;
+	rect.bottom -= 2 * unit;
+	rect.left += 4 * unit;
+	rect.right -= 4 * unit;
 }
 
 

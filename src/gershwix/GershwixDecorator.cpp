@@ -26,6 +26,7 @@
 #include "DrawingEngine.h"
 #include "DrawState.h"
 #include "PatternHandler.h"
+#include "UIScale.h"
 
 
 // The title bar, top to bottom: a white row, a light one, then stripes of two
@@ -85,6 +86,18 @@ static uint8
 blend(uint8 over, uint8 under, uint8 alpha)
 {
 	return (uint8)((over * alpha + under * (255 - alpha)) / 255);
+}
+
+
+/*!	How many pixels across one pixel of the 100% drawing is: a whole number at
+	the user interface scale, so that the bar and boxes stay sharp; 1 where the
+	system has none.
+*/
+static float
+ui_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1;
 }
 
 
@@ -254,7 +267,8 @@ GershwixDecorator::_DoLayout()
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = 1;
+			// a line, a pixel wide at 100%
+			fBorderWidth = (int32)ui_unit();
 			break;
 
 		default:
@@ -263,14 +277,15 @@ GershwixDecorator::_DoLayout()
 	}
 
 	if (fBorderWidth > 0) {
-		fLeftBorder.Set(fFrame.left - 1, fFrame.top, fFrame.left - 1,
+		const float w = fBorderWidth;
+		fLeftBorder.Set(fFrame.left - w, fFrame.top, fFrame.left - 1,
 			fFrame.bottom);
-		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + 1,
+		fRightBorder.Set(fFrame.right + 1, fFrame.top, fFrame.right + w,
 			fFrame.bottom);
-		fTopBorder.Set(fFrame.left - 1, fFrame.top - 1, fFrame.right + 1,
+		fTopBorder.Set(fFrame.left - w, fFrame.top - w, fFrame.right + w,
 			fFrame.top - 1);
-		fBottomBorder.Set(fFrame.left - 1, fFrame.bottom + 1, fFrame.right + 1,
-			fFrame.bottom + 1);
+		fBottomBorder.Set(fFrame.left - w, fFrame.bottom + 1, fFrame.right + w,
+			fFrame.bottom + w);
 	} else {
 		fLeftBorder.Set(0, 0, -1, -1);
 		fRightBorder.Set(0, 0, -1, -1);
@@ -282,7 +297,8 @@ GershwixDecorator::_DoLayout()
 
 	if (_HasResizeCorner()) {
 		// the content's corner, as far in as a scroll bar's width
-		const float knob = roundf(kResizeCornerLength * _Scale()) + fBorderWidth;
+		const float knob = roundf(kResizeCornerLength * _Scale())
+			+ fBorderWidth - ui_unit() + 1;
 		fResizeRect.Set(fBottomBorder.right - knob,
 			fBottomBorder.bottom - knob, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -339,13 +355,17 @@ GershwixDecorator::_DrawFrame(BRect rect)
 	const rgb_color edge = IsFocus(fTopTab)
 		? fFocusFrameColor : fNonFocusFrameColor;
 	const BRect& r = fBorderRect;
+	const float w = fBorderWidth;
 
 	if (!_HasFullTitleBar())
-		fDrawingEngine->StrokeLine(r.LeftTop(), r.RightTop(), edge);
-	fDrawingEngine->StrokeLine(BPoint(r.left, r.top + 1), r.LeftBottom(), edge);
-	fDrawingEngine->StrokeLine(BPoint(r.right, r.top + 1), r.RightBottom(),
-		edge);
-	fDrawingEngine->StrokeLine(r.LeftBottom(), r.RightBottom(), edge);
+		fDrawingEngine->FillRect(BRect(r.left, r.top, r.right, r.top + w - 1),
+			edge);
+	fDrawingEngine->FillRect(BRect(r.left, r.top + w, r.left + w - 1,
+		r.bottom), edge);
+	fDrawingEngine->FillRect(BRect(r.right - w + 1, r.top + w, r.right,
+		r.bottom), edge);
+	fDrawingEngine->FillRect(BRect(r.left, r.bottom - w + 1, r.right,
+		r.bottom), edge);
 
 	if (_HasResizeCorner())
 		_DrawResizeCorner();
@@ -376,10 +396,12 @@ GershwixDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 		return;
 
 	const rgb_color edge = IsFocus(tab) ? fFocusFrameColor : fNonFocusFrameColor;
+	// each of the bar's pixels at 100% a block u pixels square
+	const float u = ui_unit();
 	const BRect rows = t & invalid;
 	const float middle = floorf((t.left + t.right) / 2);
 	for (float y = rows.top; y <= rows.bottom; y++) {
-		if (y == t.top) {
+		if (y < t.top + u) {
 			fDrawingEngine->StrokeLine(BPoint(rows.left, y),
 				BPoint(rows.right, y), edge);
 			continue;
@@ -388,31 +410,33 @@ GershwixDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 			grey(_BarLevel(tab, middle, y)));
 		// the ends' first three columns, which differ from the row's middle
 		for (int32 i = 1; i <= 2; i++) {
-			const float left = t.left + i;
-			const float right = t.right - i;
-			if (left >= rows.left && left <= rows.right) {
-				fDrawingEngine->StrokeLine(BPoint(left, y), BPoint(left, y),
-					grey(_BarLevel(tab, left, y)));
+			const BRect left = BRect(t.left + i * u, y,
+				t.left + (i + 1) * u - 1, y) & rows;
+			const BRect right = BRect(t.right - (i + 1) * u + 1, y,
+				t.right - i * u, y) & rows;
+			if (left.IsValid()) {
+				fDrawingEngine->FillRect(left,
+					grey(_BarLevel(tab, t.left + i * u, y)));
 			}
-			if (right >= rows.left && right <= rows.right) {
-				fDrawingEngine->StrokeLine(BPoint(right, y), BPoint(right, y),
-					grey(_BarLevel(tab, right, y)));
+			if (right.IsValid()) {
+				fDrawingEngine->FillRect(right,
+					grey(_BarLevel(tab, t.right - i * u, y)));
 			}
 		}
-		if (y == t.bottom)
+		if (y > t.bottom - u)
 			continue;
-		if (rows.left == t.left)
-			fDrawingEngine->StrokeLine(BPoint(t.left, y), BPoint(t.left, y), edge);
-		if (rows.right == t.right) {
-			fDrawingEngine->StrokeLine(BPoint(t.right, y), BPoint(t.right, y),
-				edge);
-		}
+		const BRect left = BRect(t.left, y, t.left + u - 1, y) & rows;
+		const BRect right = BRect(t.right - u + 1, y, t.right, y) & rows;
+		if (left.IsValid())
+			fDrawingEngine->FillRect(left, edge);
+		if (right.IsValid())
+			fDrawingEngine->FillRect(right, edge);
 	}
 
 	// between two tabs of a stack
 	if (t.left > fTitleBarRect.left && invalid.left <= t.left) {
-		fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1),
-			BPoint(t.left, t.bottom - 1), grey(kBarLine));
+		fDrawingEngine->FillRect(BRect(t.left, t.top + u, t.left + u - 1,
+			t.bottom - u), grey(kBarLine));
 	}
 
 	_DrawTitle(tab, t);
@@ -439,16 +463,17 @@ GershwixDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 	float left = t.left + tab->textOffset;
 	float right = t.right - tab->textOffset;
 	if (fBeOSTabs && tab->zoomRect.IsValid())
-		right = tab->zoomRect.left - kTitleGap;
+		right = tab->zoomRect.left - _S(kTitleGap);
 
 	BPoint position;
 	position.x = floorf((t.left + t.right + 1 - width) / 2);
 	position.x = std::max(left, std::min(position.x, right - width));
 	// in the middle of the stripes, below the outline and above the bottom rows
-	const float top = t.top + 1;
-	const float space = t.bottom - 2 - top;
+	const float u = ui_unit();
+	const float top = t.top + u;
+	const float space = t.bottom - 2 * u - top;
 	position.y = floorf(top + (space + fontHeight.ascent - fontHeight.descent)
-		/ 2 + 1);
+		/ 2 + u);
 
 	fDrawingEngine->SetHighColor(focus ? fFocusTextColor : fNonFocusTextColor);
 	fDrawingEngine->DrawString(tab->truncatedTitle, tab->truncatedTitleLength,
@@ -727,7 +752,7 @@ GershwixDecorator::_TabWidth(const Decorator::Tab* tab) const
 	const float size = _ButtonSize();
 	const float edge = _ButtonEdge();
 
-	float width = 2 * edge + 2 * size + 4 * kTitleGap;
+	float width = 2 * edge + 2 * size + 4 * _S(kTitleGap);
 	const char* title = tab->title.String();
 	return width + ceilf(fDrawState.Font().StringWidth(title, strlen(title)));
 }
@@ -744,8 +769,21 @@ GershwixDecorator::_IsSmall() const
 float
 GershwixDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / (_IsSmall() ? 11.0f : 12.0f),
 		1.0f);
+}
+
+
+//!	\a value, in pixels at 100%, at the scale.
+float
+GershwixDecorator::_S(float value) const
+{
+	return roundf(value * _Scale());
 }
 
 
@@ -759,7 +797,7 @@ GershwixDecorator::_TitleHeight() const
 float
 GershwixDecorator::_ButtonSize() const
 {
-	return _IsSmall() ? kSmallBox : kLargeBox;
+	return (_IsSmall() ? kSmallBox : kLargeBox) * ui_unit();
 }
 
 
@@ -767,14 +805,14 @@ GershwixDecorator::_ButtonSize() const
 float
 GershwixDecorator::_ButtonEdge() const
 {
-	return _IsSmall() ? 6 : 9;
+	return _S(_IsSmall() ? 6 : 9);
 }
 
 
 float
 GershwixDecorator::_ButtonGap() const
 {
-	return _IsSmall() ? 5 : 8;
+	return _S(_IsSmall() ? 5 : 8);
 }
 
 
@@ -787,7 +825,9 @@ GershwixDecorator::_ButtonSlot(const Decorator::Tab* tab, int32 slot) const
 {
 	const BRect& t = tab->tabRect;
 	const float size = _ButtonSize();
-	const float top = t.top + 1 + ceilf((t.Height() - size) / 2);
+	// in the middle of the rows below the outline
+	const float u = ui_unit();
+	const float top = t.top + u + ceilf((t.Height() + 1 - u - size) / 2);
 	const float left = t.left + _ButtonEdge() + slot * (size + _ButtonGap());
 	return BRect(left, top, left + size - 1, top + size - 1);
 }
@@ -822,7 +862,8 @@ GershwixDecorator::_LayoutTabs()
 	float left = fBorderRect.left;
 	float width = fBorderRect.Width() + 1;
 	const float height = _TitleHeight();
-	const float bottom = fBorderRect.top;
+	// over the frame's top line, all of its rows
+	const float bottom = fBorderRect.top + fBorderWidth - 1;
 	const float top = bottom - height + 1;
 	if (fBeOSTabs && count == 1) {
 		Decorator::Tab* tab = fTabList.ItemAt(0);
@@ -859,14 +900,15 @@ GershwixDecorator::_LayoutTabs()
 					tabRight - edge, slot.bottom);
 			}
 			if (closable || zoomable)
-				reserved = edge + size + kTitleGap;
+				reserved = edge + size + _S(kTitleGap);
 		} else {
 			if (minimizable)
 				tab->minimizeRect = _ButtonSlot(tab, 1);
 			if (zoomable)
 				tab->zoomRect = _ButtonSlot(tab, 2);
 			if (closable || minimizable || zoomable)
-				reserved = _ButtonSlot(tab, 2).right + 1 - tabLeft + kTitleGap;
+				reserved = _ButtonSlot(tab, 2).right + 1 - tabLeft
+					+ _S(kTitleGap);
 		}
 
 		const float room = (tabRight - tabLeft + 1) - 2 * reserved;
@@ -903,11 +945,13 @@ GershwixDecorator::_LayoutTabs()
 uint8
 GershwixDecorator::_BarLevel(const Decorator::Tab* tab, float x, float y) const
 {
+	// in the 100% picture's pixels, each a block u pixels square
 	const BRect& t = tab->tabRect;
-	const int32 row = (int32)(y - t.top - 1);
-	const int32 fromBottom = (int32)(t.bottom - y);
-	const int32 column = (int32)(x - t.left);
-	const int32 fromRight = (int32)(t.right - x);
+	const float u = ui_unit();
+	const int32 row = (int32)floorf((y - t.top) / u) - 1;
+	const int32 fromBottom = (int32)floorf((t.bottom - y) / u);
+	const int32 column = (int32)floorf((x - t.left) / u);
+	const int32 fromRight = (int32)floorf((t.right - x) / u);
 
 	if (fromBottom == 0)
 		return kBarLine;
@@ -937,20 +981,45 @@ GershwixDecorator::_DrawResizeCorner()
 	const BRect corner(fFrame.right - length + 1, fFrame.bottom - length + 1,
 		fFrame.right, fFrame.bottom);
 	fDrawingEngine->FillRect(corner, kCornerFace);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(), kCornerLine);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(),
-		kCornerLine);
+	// its lines a pixel wide at 100%
+	const float u = ui_unit();
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top, corner.right,
+		corner.top + u - 1), kCornerLine);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top,
+		corner.left + u - 1, corner.bottom), kCornerLine);
 
 	if (!IsFocus(fTopTab))
 		return;
 
+	// the ridges' pixels, counted in from the corner's right and bottom; they
+	// reach 11 pixels in at 100%, and are blocks that many fit in the corner
+	const float p = std::max(1.0f, std::min(u, floorf((length - 1) / 11)));
+	auto pixel = [&](int32 x, int32 y, rgb_color color) {
+		const float right = corner.right - x * p;
+		const float bottom = corner.bottom - y * p;
+		fDrawingEngine->FillRect(BRect(right - p + 1, bottom - p + 1, right,
+			bottom), color);
+	};
+	if (p == 1) {
+		// as lines, which the drawing engine smooths as it did at 100%
+		for (int32 i = 0; i < 3; i++) {
+			const float offset = 4 + i * 3;
+			fDrawingEngine->StrokeLine(
+				BPoint(corner.right - offset, corner.bottom - 2),
+				BPoint(corner.right - 2, corner.bottom - offset), kGripLight);
+			fDrawingEngine->StrokeLine(
+				BPoint(corner.right - offset + 1, corner.bottom - 2),
+				BPoint(corner.right - 2, corner.bottom - offset + 1),
+				kGripDark);
+		}
+		return;
+	}
 	for (int32 i = 0; i < 3; i++) {
-		const float offset = 4 + i * 3;
-		fDrawingEngine->StrokeLine(BPoint(corner.right - offset, corner.bottom - 2),
-			BPoint(corner.right - 2, corner.bottom - offset), kGripLight);
-		fDrawingEngine->StrokeLine(
-			BPoint(corner.right - offset + 1, corner.bottom - 2),
-			BPoint(corner.right - 2, corner.bottom - offset + 1), kGripDark);
+		const int32 offset = 4 + i * 3;
+		for (int32 x = 2; x <= offset; x++)
+			pixel(x, offset + 2 - x, kGripLight);
+		for (int32 x = 2; x <= offset - 1; x++)
+			pixel(x, offset + 1 - x, kGripDark);
 	}
 }
 
@@ -969,20 +1038,22 @@ GershwixDecorator::_DrawBox(Decorator::Tab* tab, bool direct, BRect rect,
 	const bool copyToFront = fDrawingEngine->CopyToFrontEnabled();
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
-	const int32 size = (int32)rect.Width() + 1;
+	// each of the picture's pixels a block unit pixels square
+	const int32 unit = (int32)ui_unit();
+	const int32 size = ((int32)rect.Width() + 1) / unit;
 	const int32 face = size - 4;
 	// the marks: zoom's corner and the top of minimize's window
 	const int32 mark = 2 + (face + 1) / 2;
 	const int32 inset = face / 4;
 
 	for (int32 y = 0; y < size; y++) {
-		const float rowY = rect.top + y;
+		const float rowY = rect.top + y * unit;
 		int32 start = 0;
 		uint8 runLevel = 0;
 		for (int32 x = 0; x <= size; x++) {
 			uint8 level = 0;
 			if (x < size) {
-				const uint8 bar = _BarLevel(tab, rect.left + x, rowY);
+				const uint8 bar = _BarLevel(tab, rect.left + x * unit, rowY);
 				const bool outline = x == 1 || y == 1 || x == size - 2
 					|| y == size - 2;
 				const bool inside = x > 1 && y > 1 && x < size - 2
@@ -1035,8 +1106,8 @@ GershwixDecorator::_DrawBox(Decorator::Tab* tab, bool direct, BRect rect,
 			if (x == 0)
 				runLevel = level;
 			if (x == size || level != runLevel) {
-				fDrawingEngine->FillRect(BRect(rect.left + start, rowY,
-					rect.left + x - 1, rowY), grey(runLevel));
+				fDrawingEngine->FillRect(BRect(rect.left + start * unit, rowY,
+					rect.left + x * unit - 1, rowY + unit - 1), grey(runLevel));
 				start = x;
 				runLevel = level;
 			}

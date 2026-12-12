@@ -50,6 +50,7 @@
 #include <InterfacePrivate.h>
 
 #include "IconInstaller.h"
+#include "UIScale.h"
 #include "IconTheme.h"
 
 
@@ -1337,10 +1338,13 @@ find_themes(ThemeList& themes)
 //	#pragma mark - applying
 
 
+//! Sizes are at 100%: the system keeps its fonts multiplied by its scale.
 static void
 set_font(const char* which, const char* familyName, const char* styleName,
 	float size)
 {
+	size *= client_ui_scale();
+
 	font_family family;
 	font_style style;
 	strlcpy(family, familyName, sizeof(family));
@@ -1371,7 +1375,8 @@ save_font(BMessage& message, const char* which, const BFont* font)
 	saved.AddString("which", which);
 	saved.AddString("family", family);
 	saved.AddString("style", style);
-	saved.AddFloat("size", font->Size());
+	// at 100%, as set_font() takes it
+	saved.AddFloat("size", font->Size() / client_ui_scale());
 	message.AddMessage("font", &saved);
 }
 
@@ -2887,7 +2892,8 @@ apply_appearance(const Theme& theme, uint32 parts, BString& log)
 	if ((parts & THEME_FONTS) != 0) {
 		for (int32 i = 0; i < theme.CountFonts(); i++) {
 			const ThemeFont* font = theme.FontAt(i);
-			if (font->which == "plain" && font->size != be_plain_font->Size())
+			if (font->which == "plain"
+				&& font->size * client_ui_scale() != be_plain_font->Size())
 				fontResized = true;
 		}
 	}
@@ -3088,7 +3094,8 @@ revert_appearance(BString& log)
 			|| font.FindString("style", &style) != B_OK
 			|| font.FindFloat("size", &size) != B_OK)
 			continue;
-		if (which == "plain" && size != be_plain_font->Size())
+		if (which == "plain"
+			&& size * client_ui_scale() != be_plain_font->Size())
 			fontResized = true;
 		set_font(which, family, style, size);
 	}

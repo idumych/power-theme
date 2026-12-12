@@ -20,9 +20,12 @@
 #include <Button.h>
 #include <InterfaceDefs.h>
 #include <Menu.h>
+#include <MenuField.h>
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
+
+#include "UIScale.h"
 
 
 namespace BPrivate {
@@ -104,18 +107,32 @@ static const char* const kRadioDown[] = {
 static const int32 kMarkSize = 12;
 
 
-//!	Sets a pixel map's pixels, centred in rect, in one colour.
+//!	A rectangle's outline, \a width pixels wide, in the high colour.
+static void
+stroke_rect(BView* view, const BRect& rect, float width)
+{
+	for (int32 i = 0; i < (int32)width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
+}
+
+
+/*!	Sets a pixel map's pixels, centred in rect, in one colour, each a block
+	\a unit pixels square.
+*/
 static void
 draw_pixels(BView* view, const BRect& rect, const char* const* rows,
-	const rgb_color& color)
+	const rgb_color& color, float unit = 1)
 {
-	const float left = floorf((rect.left + rect.right + 1 - kMarkSize) / 2);
-	const float top = floorf((rect.top + rect.bottom + 1 - kMarkSize) / 2);
+	const float size = kMarkSize * unit;
+	const float left = floorf((rect.left + rect.right + 1 - size) / 2);
+	const float top = floorf((rect.top + rect.bottom + 1 - size) / 2);
 	view->SetHighColor(color);
 	for (int32 y = 0; y < kMarkSize; y++) {
 		for (int32 x = 0; x < kMarkSize; x++) {
-			if (rows[y][x] == 'b')
-				view->FillRect(BRect(left + x, top + y, left + x, top + y));
+			if (rows[y][x] == 'b') {
+				view->FillRect(BRect(left + x * unit, top + y * unit,
+					left + x * unit + unit - 1, top + y * unit + unit - 1));
+			}
 		}
 	}
 }
@@ -123,19 +140,20 @@ draw_pixels(BView* view, const BRect& rect, const char* const* rows,
 
 /*!	A button as Workbench's: an orange outline, and a blue one inside it a
 	pixel in at the sides and three at the top and bottom. Pressed, it is black.
+	Each line is \a unit pixels wide, and the gaps as much bigger.
 */
 static void
-draw_button(BView* view, BRect r, uint32 flags)
+draw_button(BView* view, BRect r, uint32 flags, float unit = 1)
 {
 	const bool disabled = (flags & BControlLook::B_DISABLED) != 0;
 	fill_line(view, r.left, r.top, r.right, r.bottom,
 		is_pressed(flags) ? kBlack : kWhite);
 	view->SetHighColor(disabled ? kDisabled : kOrange);
-	view->StrokeRect(r);
-	const float inset = r.Height() >= 14 ? 3 : 2;
+	stroke_rect(view, r, unit);
+	const float inset = (r.Height() >= 14 * unit ? 3 : 2) * unit;
 	view->SetHighColor(blue_line(flags));
-	view->StrokeRect(BRect(r.left + 1, r.top + inset, r.right - 1,
-		r.bottom - inset));
+	stroke_rect(view, BRect(r.left + unit, r.top + inset, r.right - unit,
+		r.bottom - inset), unit);
 }
 
 
@@ -183,7 +201,8 @@ draw_triangle(BView* view, const BRect& rect, int32 direction,
 
 /*!	A scroll arrow as System 7 drew it, pixel by pixel: an arrowhead on a stem,
 	hollow, twelve pixels wide and ten tall, pointing up; the other directions
-	are turned from it. Pressed, it is filled in.
+	are turned from it. Pressed, it is filled in. Each pixel is a whole number
+	of pixels across at the user interface scale.
 */
 static void
 draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
@@ -206,8 +225,9 @@ draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
 	const int32 columns = 12;
 	const bool across = direction == BControlLook::B_LEFT_ARROW
 		|| direction == BControlLook::B_RIGHT_ARROW;
-	const float width = across ? rows : columns;
-	const float height = across ? columns : rows;
+	const float unit = std::max(1.0f, roundf(client_ui_scale()));
+	const float width = (across ? rows : columns) * unit;
+	const float height = (across ? columns : rows) * unit;
 	const float left = floorf((rect.left + rect.right + 1 - width) / 2);
 	const float top = floorf((rect.top + rect.bottom + 1 - height) / 2);
 
@@ -233,7 +253,8 @@ draw_scroll_arrow(BView* view, const BRect& rect, int32 direction,
 					x = column; y = row;
 					break;
 			}
-			view->FillRect(BRect(left + x, top + y, left + x, top + y));
+			view->FillRect(BRect(left + x * unit, top + y * unit,
+				left + x * unit + unit - 1, top + y * unit + unit - 1));
 		}
 	}
 	view->PopState();
@@ -266,7 +287,10 @@ AmigaControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
 	const bool isDefault = (flags & B_DEFAULT_BUTTON) != 0;
-	const float inset = isDefault ? 3 : 2;
+	// the outlines are a pixel wide at 100%
+	const float unit = client_ui_unit();
+	const float line = isDefault ? unit : 0;
+	const float inset = 2 * unit + line;
 
 	if (!ShouldDraw(view, rect, updateRect)) {
 		rect.InsetBy(inset, inset);
@@ -281,10 +305,12 @@ AmigaControlLook::DrawButtonFrame(BView* view, BRect& rect,
 	if (isDefault) {
 		// a second orange outline round the default button
 		view->SetHighColor((flags & B_DISABLED) != 0 ? kDisabled : kOrange);
-		view->StrokeRect(shape);
-		shape.InsetBy(1, 1);
+		for (int32 i = 0; i < (int32)line; i++) {
+			view->StrokeRect(shape);
+			shape.InsetBy(1, 1);
+		}
 	}
-	draw_button(view, shape, flags);
+	draw_button(view, shape, flags, unit);
 
 	view->PopState();
 
@@ -307,7 +333,8 @@ AmigaControlLook::DrawButtonBackground(BView* view, BRect& rect,
 		const bool active = (flags & B_ACTIVATED) != 0;
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 			active ? kBlue : kWhite);
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom, kBlue);
+		fill_line(view, rect.left, rect.bottom - client_ui_unit() + 1,
+			rect.right, rect.bottom, kBlue);
 		view->PopState();
 		return;
 	}
@@ -337,11 +364,13 @@ AmigaControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	// the arrow's pixels a pixel square at 100%
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_triangle(view, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom), B_DOWN_ARROW,
-		is_pressed(flags) ? kOrange : blue_line(flags), 5, 5);
+	draw_triangle(view, BRect(area.right - 12 * unit, area.top,
+		area.right - 2 * unit, area.bottom), B_DOWN_ARROW,
+		is_pressed(flags) ? kOrange : blue_line(flags), 5 * unit, 5 * unit);
 	view->PopState();
 }
 
@@ -396,6 +425,17 @@ AmigaControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 }
 
 
+/*!	How wide a scroll bar's border and the lines across it are, a pixel at
+	100%: as wide as BScrollBar keeps its buttons and thumb in from its edge,
+	the scale rounded down.
+*/
+static float
+scroll_bar_line()
+{
+	return std::max(1.0f, floorf(client_ui_scale() + 0.001f));
+}
+
+
 /*!	A white box with a black outline and a shadow a pixel wide along its right
 	and bottom. Haiku draws the field's background in its menu bar, a view two
 	pixels inside this rectangle, so the edges are drawn here.
@@ -405,15 +445,17 @@ AmigaControlLook::DrawMenuFieldFrame(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base,
 	const rgb_color& background, uint32 flags, uint32 borders)
 {
+	// the outlines a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (ShouldDraw(view, rect, updateRect)) {
 		view->PushState();
 		view->ClipToRect(rect);
 		fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 			background);
-		draw_button(view, rect, flags & ~(B_ACTIVATED | B_CLICKED));
+		draw_button(view, rect, flags & ~(B_ACTIVATED | B_CLICKED), unit);
 		view->PopState();
 	}
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 
@@ -430,14 +472,23 @@ AmigaControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	view->PushState();
 	view->ClipToRect(rect);
 
-	// redraws the field inside its menu bar, which Haiku clears first
-	draw_button(view, rect.InsetByCopy(-2, -2), flags & ~(B_ACTIVATED | B_CLICKED));
+	// redraws the field inside its menu bar, which Haiku clears first and
+	// places 2 pixels inside it (Renku scales that, to whole pixels); the
+	// outlines a pixel wide at 100%, so at the scale they may reach further
+	// in
+	const float unit = client_ui_unit();
+	const float margin = dynamic_cast<BMenuField*>(view->Parent()) != NULL
+		? view->Frame().top : 2;
+	draw_button(view, rect.InsetByCopy(-margin, -margin),
+		flags & ~(B_ACTIVATED | B_CLICKED), unit);
+	rect.InsetBy(2 * unit - margin, 2 * unit - margin);
 
 	if (popupIndicator) {
 		BRect indicator(rect);
-		indicator.left = indicator.right - kIndicatorWidth + 3;
-		draw_triangle(view, indicator, B_DOWN_ARROW, blue_line(flags), 5, 5);
-		rect.right = indicator.left - 1;
+		indicator.left = indicator.right - (kIndicatorWidth - 3) * unit;
+		draw_triangle(view, indicator, B_DOWN_ARROW, blue_line(flags),
+			5 * unit, 5 * unit);
+		rect.right = indicator.left - unit;
 	}
 
 	view->PopState();
@@ -463,26 +514,32 @@ AmigaControlLook::DrawMenuBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the line a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom, base);
 	if ((borders & B_LEFT_BORDER) != 0)
-		fill_line(view, rect.left, rect.top, rect.left, rect.bottom, kBlue);
-	if ((borders & B_RIGHT_BORDER) != 0)
-		fill_line(view, rect.right, rect.top, rect.right, rect.bottom, kBlue);
+		fill_line(view, rect.left, rect.top, rect.left + u - 1, rect.bottom, kBlue);
+	if ((borders & B_RIGHT_BORDER) != 0) {
+		fill_line(view, rect.right - u + 1, rect.top, rect.right, rect.bottom,
+			kBlue);
+	}
 	if ((borders & B_TOP_BORDER) != 0)
-		fill_line(view, rect.left, rect.top, rect.right, rect.top, kBlue);
-	if ((borders & B_BOTTOM_BORDER) != 0)
-		fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom, kBlue);
+		fill_line(view, rect.left, rect.top, rect.right, rect.top + u - 1, kBlue);
+	if ((borders & B_BOTTOM_BORDER) != 0) {
+		fill_line(view, rect.left, rect.bottom - u + 1, rect.right, rect.bottom,
+			kBlue);
+	}
 	view->PopState();
 
 	if ((borders & B_LEFT_BORDER) != 0)
-		rect.left++;
+		rect.left += u;
 	if ((borders & B_RIGHT_BORDER) != 0)
-		rect.right--;
+		rect.right -= u;
 	if ((borders & B_TOP_BORDER) != 0)
-		rect.top++;
+		rect.top += u;
 	if ((borders & B_BOTTOM_BORDER) != 0)
-		rect.bottom--;
+		rect.bottom -= u;
 }
 
 
@@ -516,14 +573,16 @@ AmigaControlLook::DrawStatusBar(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
+	// the outline and the margin inside it a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
 	view->SetHighColor(kBlue);
-	view->StrokeRect(rect);
-	const BRect well(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect, u);
+	const BRect well(rect.InsetByCopy(u, u));
 	fill_line(view, well.left, well.top, well.right, well.bottom, kWhite);
 	if (progressPosition > well.left) {
-		fill_line(view, well.left + 1, well.top + 1,
-			std::min(progressPosition, well.right - 1), well.bottom - 1,
+		fill_line(view, well.left + u, well.top + u,
+			std::min(progressPosition, well.right - u), well.bottom - u,
 			barColor);
 	}
 	view->PopState();
@@ -548,17 +607,21 @@ AmigaControlLook::DrawCheckBox(BView* view, BRect& rect,
 	const bool down = (flags & B_CLICKED) != 0 && !disabled;
 	const rgb_color color = disabled ? kDisabled : down ? kOrange : kBlue;
 
+	// each pixel of the box a block of whole pixels
+	const float unit = client_ui_unit();
 	view->PushState();
 	BRect r(rect);
 	r.bottom = r.top + r.Width();
 	if ((flags & B_ACTIVATED) != 0)
-		draw_pixels(view, r, kCheckBoxOn, color);
+		draw_pixels(view, r, kCheckBoxOn, color, unit);
 	else
-		draw_pixels(view, r, down ? kCheckBoxDown : kCheckBox, color);
+		draw_pixels(view, r, down ? kCheckBoxDown : kCheckBox, color, unit);
 	if ((flags & B_PARTIALLY_ACTIVATED) != 0) {
-		const float left = floorf((r.left + r.right + 1 - kMarkSize) / 2);
-		const float top = floorf((r.top + r.bottom + 1 - kMarkSize) / 2);
-		fill_line(view, left + 3, top + 5, left + kMarkSize - 4, top + 6, color);
+		const float size = kMarkSize * unit;
+		const float left = floorf((r.left + r.right + 1 - size) / 2);
+		const float top = floorf((r.top + r.bottom + 1 - size) / 2);
+		fill_line(view, left + 3 * unit, top + 5 * unit,
+			left + (kMarkSize - 3) * unit - 1, top + 7 * unit - 1, color);
 	}
 	view->PopState();
 }
@@ -579,12 +642,14 @@ AmigaControlLook::DrawRadioButton(BView* view, BRect& rect,
 	const bool down = (flags & B_CLICKED) != 0 && !disabled;
 	const rgb_color color = disabled ? kDisabled : down ? kOrange : kBlue;
 
+	// each pixel of the ring a block of whole pixels
+	const float unit = client_ui_unit();
 	view->PushState();
 	BRect ball(rect);
 	ball.bottom = ball.top + ball.Width();
-	draw_pixels(view, ball, down ? kRadioDown : kRadio, color);
+	draw_pixels(view, ball, down ? kRadioDown : kRadio, color, unit);
 	if ((flags & B_ACTIVATED) != 0)
-		draw_pixels(view, ball, kRadioOn, color);
+		draw_pixels(view, ball, kRadioOn, color, unit);
 	view->PopState();
 }
 
@@ -604,7 +669,7 @@ AmigaControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(kBlue);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, scroll_bar_line());
 	view->PopState();
 }
 
@@ -629,24 +694,28 @@ AmigaControlLook::DrawScrollBarButton(BView* view, BRect rect,
 
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 		down && !disabled ? kBlack : kWhite);
+	// the line a pixel wide at 100%, as wide as BScrollBar's border
+	const float line = scroll_bar_line();
 	switch (direction) {
 		case B_UP_ARROW:
-			fill_line(view, rect.left, rect.bottom, rect.right, rect.bottom,
-				kBlue);
-			rect.bottom--;
+			fill_line(view, rect.left, rect.bottom - line + 1, rect.right,
+				rect.bottom, kBlue);
+			rect.bottom -= line;
 			break;
 		case B_DOWN_ARROW:
-			fill_line(view, rect.left, rect.top, rect.right, rect.top, kBlue);
-			rect.top++;
+			fill_line(view, rect.left, rect.top, rect.right,
+				rect.top + line - 1, kBlue);
+			rect.top += line;
 			break;
 		case B_LEFT_ARROW:
-			fill_line(view, rect.right, rect.top, rect.right, rect.bottom,
-				kBlue);
-			rect.right--;
+			fill_line(view, rect.right - line + 1, rect.top, rect.right,
+				rect.bottom, kBlue);
+			rect.right -= line;
 			break;
 		case B_RIGHT_ARROW:
-			fill_line(view, rect.left, rect.top, rect.left, rect.bottom, kBlue);
-			rect.left++;
+			fill_line(view, rect.left, rect.top, rect.left + line - 1,
+				rect.bottom, kBlue);
+			rect.left += line;
 			break;
 	}
 	draw_scroll_arrow(view, rect, direction,
@@ -700,8 +769,10 @@ AmigaControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 	BRect track(rect);
 	DrawScrollBarBackground(view, track, updateRect, base, flags, orientation);
 	if ((flags & B_DISABLED) == 0) {
-		// a blue knob, a white margin round it inside the track
-		BRect knob(rect.InsetByCopy(2, 2));
+		// a blue knob, a white margin round it inside the track, 2 pixels
+		// at 100%
+		const float u = client_ui_unit();
+		BRect knob(rect.InsetByCopy(2 * u, 2 * u));
 		if (knob.IsValid())
 			fill_line(view, knob.left, knob.top, knob.right, knob.bottom, kBlue);
 	}
@@ -713,7 +784,7 @@ AmigaControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 float
 AmigaControlLook::GetScrollBarWidth(orientation orientation)
 {
-	return 15;
+	return roundf(15 * client_ui_scale());
 }
 
 
@@ -731,21 +802,23 @@ AmigaControlLook::DrawSliderBar(BView* view, BRect rect,
 
 	view->PushState();
 
+	// five pixels across at 100%, the outline one
+	const float unit = client_ui_unit();
 	BRect bar(rect);
 	if (orientation == B_HORIZONTAL) {
-		bar.top = floorf((rect.top + rect.bottom) / 2) - 2;
-		bar.bottom = bar.top + 4;
+		bar.top = floorf((rect.top + rect.bottom) / 2) - 2 * unit;
+		bar.bottom = bar.top + 5 * unit - 1;
 	} else {
-		bar.left = floorf((rect.left + rect.right) / 2) - 2;
-		bar.right = bar.left + 4;
+		bar.left = floorf((rect.left + rect.right) / 2) - 2 * unit;
+		bar.right = bar.left + 5 * unit - 1;
 	}
 	view->SetHighColor(blue_line(flags));
-	view->StrokeRect(bar);
+	stroke_rect(view, bar, unit);
 	// an application's fill colour, when it has one; Haiku passes a grey tint
 	// of the panel for the part with none
 	const bool isGrey = fillColor.red == fillColor.green
 		&& fillColor.green == fillColor.blue;
-	const BRect inside(bar.InsetByCopy(1, 1));
+	const BRect inside(bar.InsetByCopy(unit, unit));
 	fill_line(view, inside.left, inside.top, inside.right, inside.bottom,
 		!isGrey && (flags & B_DISABLED) == 0 ? fillColor : kWhite);
 
@@ -767,8 +840,10 @@ AmigaControlLook::DrawSliderThumb(BView* view, BRect& rect,
 	const bool down = (flags & B_ACTIVATED) != 0;
 	fill_line(view, rect.left, rect.top, rect.right, rect.bottom,
 		down ? kOrange : blue_line(flags));
+	// the line two pixels in, a pixel wide at 100%
+	const float unit = client_ui_unit();
 	view->SetHighColor(kWhite);
-	view->StrokeRect(rect.InsetByCopy(2, 2));
+	stroke_rect(view, rect.InsetByCopy(2 * unit, 2 * unit), unit);
 	view->PopState();
 }
 
@@ -787,18 +862,24 @@ AmigaControlLook::DrawSliderTriangle(BView* view, BRect& rect,
 	view->SetDrawingMode(B_OP_ALPHA);
 	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
 
+	// the outline a pixel wide at 100%
+	const float unit = client_ui_unit();
+	view->SetPenSize(unit);
 	BRect r(rect);
-	r.bottom--;
+	r.bottom -= unit;
+	// the pen is centred on the outline: keep all of it inside rect
+	const float inset = (unit - 1) / 2;
+	r.InsetBy(inset, inset);
 	BPoint points[5];
 	if (orientation == B_HORIZONTAL) {
-		const float tip = std::min(6.0f, floorf(r.Width() / 2));
+		const float tip = std::min(6.0f * unit, floorf(r.Width() / 2));
 		points[0] = BPoint(r.left, r.top);
 		points[1] = BPoint(r.right, r.top);
 		points[2] = BPoint(r.right, r.bottom - tip);
 		points[3] = BPoint((r.left + r.right) / 2, r.bottom);
 		points[4] = BPoint(r.left, r.bottom - tip);
 	} else {
-		const float tip = std::min(6.0f, floorf(r.Height() / 2));
+		const float tip = std::min(6.0f * unit, floorf(r.Height() / 2));
 		points[0] = BPoint(r.left, r.top);
 		points[1] = BPoint(r.left, r.bottom);
 		points[2] = BPoint(r.right - tip, r.bottom);
@@ -824,21 +905,23 @@ AmigaControlLook::DrawTextControlBorder(BView* view, BRect& rect,
 	const BRect& updateRect, const rgb_color& base, uint32 flags,
 	uint32 borders)
 {
+	// two lines, each a pixel wide at 100%
+	const float unit = client_ui_unit();
 	if (!ShouldDraw(view, rect, updateRect)) {
-		rect.InsetBy(2, 2);
+		rect.InsetBy(2 * unit, 2 * unit);
 		return;
 	}
 
 	view->PushState();
 	const bool disabled = (flags & B_DISABLED) != 0;
 	view->SetHighColor(disabled ? kDisabled : kBlue);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, unit);
 	view->SetHighColor((flags & B_FOCUSED) != 0 && !disabled ? kOrange
 		: ui_color(B_PANEL_BACKGROUND_COLOR));
-	view->StrokeRect(rect.InsetByCopy(1, 1));
+	stroke_rect(view, rect.InsetByCopy(unit, unit), unit);
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * unit, 2 * unit);
 }
 
 
@@ -856,12 +939,14 @@ AmigaControlLook::DrawGroupFrame(BView* view, BRect& rect,
 		return;
 	}
 
+	// the line and the gap inside it a pixel wide at 100%
+	const float u = client_ui_unit();
 	view->PushState();
 	view->SetHighColor(kBlue);
-	view->StrokeRect(rect);
+	stroke_rect(view, rect, u);
 	view->PopState();
 
-	rect.InsetBy(2, 2);
+	rect.InsetBy(2 * u, 2 * u);
 }
 
 
@@ -869,50 +954,54 @@ AmigaControlLook::DrawGroupFrame(BView* view, BRect& rect,
 //	#pragma mark - tabs
 
 
-//!	The page's edge on the tabs' side, as the rectangle's row or column.
+/*!	The page's edge on the tabs' side, as the rectangle's rows or columns, a
+	pixel at 100%.
+*/
 static BRect
 page_edge(const BRect& r, uint32 side)
 {
+	const float u = client_ui_unit();
 	switch (side) {
 		case BTabView::kBottomSide:
-			return BRect(r.left, r.top, r.right, r.top);
+			return BRect(r.left, r.top, r.right, r.top + u - 1);
 		case BTabView::kLeftSide:
-			return BRect(r.right, r.top, r.right, r.bottom);
+			return BRect(r.right - u + 1, r.top, r.right, r.bottom);
 		case BTabView::kRightSide:
-			return BRect(r.left, r.top, r.left, r.bottom);
+			return BRect(r.left, r.top, r.left + u - 1, r.bottom);
 		default:
-			return BRect(r.left, r.bottom, r.right, r.bottom);
+			return BRect(r.left, r.bottom - u + 1, r.right, r.bottom);
 	}
 }
 
 
 /*!	A tab: a black outline round its face, with its corners rounded away from
 	the page and open towards it. One behind the chosen tab is pushed two pixels
-	back from the page, and sits on its line.
+	back from the page, and sits on its line. These are pixels at 100%.
 */
 static void
 draw_tab(BView* view, const BRect& rect, uint32 side, const rgb_color& face,
 	bool open)
 {
+	const float u = client_ui_unit();
 	BRect r(rect);
 	BRect shape(rect);
-	const float back = open ? 0 : 2;
+	const float back = open ? 0 : 2 * u;
 	switch (side) {
 		case BTabView::kBottomSide:
 			r.bottom -= back;
-			shape = BRect(r.left, r.top - 4, r.right, r.bottom);
+			shape = BRect(r.left, r.top - 4 * u, r.right, r.bottom);
 			break;
 		case BTabView::kLeftSide:
 			r.left += back;
-			shape = BRect(r.left, r.top, r.right + 4, r.bottom);
+			shape = BRect(r.left, r.top, r.right + 4 * u, r.bottom);
 			break;
 		case BTabView::kRightSide:
 			r.right -= back;
-			shape = BRect(r.left - 4, r.top, r.right, r.bottom);
+			shape = BRect(r.left - 4 * u, r.top, r.right, r.bottom);
 			break;
 		default:
 			r.top += back;
-			shape = BRect(r.left, r.top, r.right, r.bottom + 4);
+			shape = BRect(r.left, r.top, r.right, r.bottom + 4 * u);
 			break;
 	}
 
@@ -923,7 +1012,7 @@ draw_tab(BView* view, const BRect& rect, uint32 side, const rgb_color& face,
 	view->SetHighColor(kBlue);
 	view->FillRect(shape);
 	view->SetHighColor(face);
-	view->FillRect(shape.InsetByCopy(1, 1));
+	view->FillRect(shape.InsetByCopy(u, u));
 	view->PopState();
 
 	if (!open) {
@@ -937,30 +1026,31 @@ draw_tab(BView* view, const BRect& rect, uint32 side, const rgb_color& face,
 static void
 inset_tab(BRect& rect, uint32 side)
 {
+	const float u = client_ui_unit();
 	switch (side) {
 		case BTabView::kBottomSide:
-			rect.top += 1;
-			rect.bottom -= 3;
-			rect.left += 4;
-			rect.right -= 4;
+			rect.top += u;
+			rect.bottom -= 3 * u;
+			rect.left += 4 * u;
+			rect.right -= 4 * u;
 			break;
 		case BTabView::kLeftSide:
-			rect.left += 3;
-			rect.right -= 1;
-			rect.top += 4;
-			rect.bottom -= 4;
+			rect.left += 3 * u;
+			rect.right -= u;
+			rect.top += 4 * u;
+			rect.bottom -= 4 * u;
 			break;
 		case BTabView::kRightSide:
-			rect.left += 1;
-			rect.right -= 3;
-			rect.top += 4;
-			rect.bottom -= 4;
+			rect.left += u;
+			rect.right -= 3 * u;
+			rect.top += 4 * u;
+			rect.bottom -= 4 * u;
 			break;
 		default:
-			rect.top += 3;
-			rect.bottom -= 1;
-			rect.left += 4;
-			rect.right -= 4;
+			rect.top += 3 * u;
+			rect.bottom -= u;
+			rect.left += 4 * u;
+			rect.right -= 4 * u;
 			break;
 	}
 }

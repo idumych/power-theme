@@ -43,6 +43,7 @@
 #include "DesktopSettings.h"
 #include "DrawingEngine.h"
 #include "DrawState.h"
+#include "UIScale.h"
 
 
 //#define DEBUG_DECORATOR
@@ -57,6 +58,18 @@ static const rgb_color kGlyphColor = { 245, 248, 248, 255 };
 
 // at a 12 pt font
 static const float kResizeCornerLength = 13.0;
+
+
+/*!	How many pixels across one pixel of the 100% drawing is: a whole number at
+	the user interface scale, so that the frame's lines and the glyphs stay
+	sharp; 1 where the system has none.
+*/
+static float
+ui_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1;
+}
 static const float kBorderResizeLength = 22.0;
 
 // 'X' the glyph colour, 's' its shading
@@ -198,8 +211,10 @@ SmokeDecorator::_DoLayout()
 			break;
 	}
 
+	// each of the frame's lines a pixel wide at 100%
 	const float scale = _Scale();
-	fBorderWidth = border > 1 ? int32(border * scale) : int32(border);
+	const float u = ui_unit();
+	fBorderWidth = int32(border * u);
 	fBorderResizeLength = kBorderResizeLength * scale;
 	// TabDecorator's footprint gives document windows the content's corner
 	// over fResizeKnobSize - fBorderWidth (+ 1) pixels
@@ -224,7 +239,7 @@ SmokeDecorator::_DoLayout()
 
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
-	if (fBorderWidth > 1) {
+	if (fBorderWidth > u) {
 		fResizeRect.Set(fBottomBorder.right - fResizeKnobSize,
 			fBottomBorder.bottom - fResizeKnobSize, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -302,7 +317,10 @@ SmokeDecorator::_DrawFrame(BRect rect)
 			break;
 
 		case B_BORDERED_WINDOW_LOOK:
-			fDrawingEngine->StrokeRect(fBorderRect, palette.outer);
+			for (float i = 0; i < ui_unit(); i++) {
+				fDrawingEngine->StrokeRect(fBorderRect.InsetByCopy(i, i),
+					palette.outer);
+			}
 			break;
 	}
 }
@@ -345,10 +363,10 @@ SmokeDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 			? tab->closeRect.right + gap : tabRect.left + tab->textOffset;
 		const float bottom = tab->look == B_FLOATING_WINDOW_LOOK
 			? tabRect.bottom : _SkirtBottom();
-		position.y = floorf((tabRect.top + 2 + bottom + 1 + fontHeight.ascent
-			- fontHeight.descent) / 2);
+		position.y = floorf((tabRect.top + 2 * ui_unit() + bottom + 1
+			+ fontHeight.ascent - fontHeight.descent) / 2);
 	} else {
-		position.x = floorf((tabRect.left + 2 + tabRect.right + 1
+		position.x = floorf((tabRect.left + 2 * ui_unit() + tabRect.right + 1
 			+ fontHeight.ascent - fontHeight.descent) / 2);
 		position.y = tab->zoomRect.IsValid()
 			? tab->zoomRect.top - tab->textOffset
@@ -371,17 +389,17 @@ SmokeDecorator::_DrawClose(Decorator::Tab* tab, bool direct, BRect rect)
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
 	const Palette palette = _Palette(_TabFocus(tab));
-	const float pixel = std::max(1.0f, floorf(_Scale()));
+	const float pixel = ui_unit();
 	BPoint origin;
 	if (tab->look != kLeftTitledWindowLook) {
 		origin.x = tab->tabRect.left + roundf(9 * _Scale());
 		const float bottom = tab->look == B_FLOATING_WINDOW_LOOK
 			? tab->tabRect.bottom : _SkirtBottom();
 		origin.y = floorf((tab->tabRect.top + bottom + 1) / 2
-			- kCloseHeight * pixel / 2) + 1;
+			- kCloseHeight * pixel / 2) + pixel;
 	} else {
 		origin.x = floorf((tab->tabRect.left + tab->tabRect.right + 1) / 2
-			- kCloseWidth * pixel / 2) + 1;
+			- kCloseWidth * pixel / 2) + pixel;
 		origin.y = rect.top + floorf((rect.Height() + 1
 			- kCloseHeight * pixel) / 2);
 	}
@@ -405,7 +423,7 @@ SmokeDecorator::_DrawZoom(Decorator::Tab* tab, bool direct, BRect rect)
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
 	const Palette palette = _Palette(_TabFocus(tab));
-	const float pixel = std::max(1.0f, floorf(_Scale()));
+	const float pixel = ui_unit();
 	BPoint origin;
 	if (tab->look != kLeftTitledWindowLook) {
 		origin.x = tab->tabRect.right - roundf(5 * _Scale())
@@ -413,10 +431,10 @@ SmokeDecorator::_DrawZoom(Decorator::Tab* tab, bool direct, BRect rect)
 		const float bottom = tab->look == B_FLOATING_WINDOW_LOOK
 			? tab->tabRect.bottom : _SkirtBottom();
 		origin.y = floorf((tab->tabRect.top + bottom + 1) / 2
-			- kZoomHeight * pixel / 2) + 1;
+			- kZoomHeight * pixel / 2) + pixel;
 	} else {
 		origin.x = floorf((tab->tabRect.left + tab->tabRect.right + 1) / 2
-			- kZoomWidth * pixel / 2) + 1;
+			- kZoomWidth * pixel / 2) + pixel;
 		origin.y = rect.top + floorf((rect.Height() + 1
 			- kZoomHeight * pixel) / 2);
 	}
@@ -479,7 +497,7 @@ SmokeDecorator::_HasTab() const
 bool
 SmokeDecorator::_HasResizeCorner() const
 {
-	if ((fTopTab->flags & B_NOT_RESIZABLE) != 0 || fBorderWidth < 3)
+	if ((fTopTab->flags & B_NOT_RESIZABLE) != 0 || fBorderWidth < 3 * ui_unit())
 		return false;
 
 	switch ((int)fTopTab->look) {
@@ -495,6 +513,11 @@ SmokeDecorator::_HasResizeCorner() const
 float
 SmokeDecorator::_Scale() const
 {
+	// Renku: the user interface scale, which the system fonts follow
+	const float uiScale = decorator_ui_scale();
+	if (uiScale > 0)
+		return uiScale;
+
 	return std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
 }
 
@@ -514,7 +537,7 @@ SmokeDecorator::_TextHeight() const
 float
 SmokeDecorator::_SkirtBottom() const
 {
-	return fTopBorder.top + fBorderWidth - 2;
+	return fTopBorder.top + fBorderWidth - ui_unit() - 1;
 }
 
 
@@ -582,8 +605,11 @@ SmokeDecorator::_TabFocus(Decorator::Tab* tab) const
 	is the tab's lightest shade, as it is where the tab meets the frame.
 */
 void
-SmokeDecorator::_StrokeFrame(BRect rect, const Palette& palette, int32 lines)
+SmokeDecorator::_StrokeFrame(BRect rect, const Palette& palette, int32 width)
 {
+	// each ring a pixel wide at 100%
+	const float u = ui_unit();
+	const int32 lines = width / (int32)u;
 	for (int32 i = 0; i < lines; i++) {
 		rgb_color color;
 		if (i == 0)
@@ -599,14 +625,15 @@ SmokeDecorator::_StrokeFrame(BRect rect, const Palette& palette, int32 lines)
 		if (i > 1 && i < lines - 1 && _HasTab())
 			top = palette.gradientBottom;
 
-		const BRect ring = rect.InsetByCopy(i, i);
-		fDrawingEngine->StrokeLine(ring.LeftTop(), ring.RightTop(), top);
-		fDrawingEngine->StrokeLine(BPoint(ring.left, ring.top + 1),
-			ring.LeftBottom(), color);
-		fDrawingEngine->StrokeLine(BPoint(ring.right, ring.top + 1),
-			ring.RightBottom(), color);
-		fDrawingEngine->StrokeLine(ring.LeftBottom(), ring.RightBottom(),
-			color);
+		const BRect ring = rect.InsetByCopy(i * u, i * u);
+		fDrawingEngine->FillRect(BRect(ring.left, ring.top, ring.right,
+			ring.top + u - 1), top);
+		fDrawingEngine->FillRect(BRect(ring.left, ring.top + u,
+			ring.left + u - 1, ring.bottom), color);
+		fDrawingEngine->FillRect(BRect(ring.right - u + 1, ring.top + u,
+			ring.right, ring.bottom), color);
+		fDrawingEngine->FillRect(BRect(ring.left, ring.bottom - u + 1,
+			ring.right, ring.bottom), color);
 	}
 }
 
@@ -632,6 +659,26 @@ SmokeDecorator::_DrawTabBody(Decorator::Tab* tab, bool skirtOnly)
 
 	const Palette palette = _Palette(_TabFocus(tab));
 	const float bottom = hasSkirt ? _SkirtBottom() : tabRect.bottom;
+	// each line a pixel wide at 100%: column(k, ...) is the k-th from the
+	// left, row(k, ...) the k-th from the top, rowUp(k, ...) from the bottom
+	const float u = ui_unit();
+	const BRect& t = tabRect;
+	auto column = [&](float k, float top, float bottom, rgb_color color) {
+		fDrawingEngine->FillRect(BRect(t.left + k * u, top,
+			t.left + (k + 1) * u - 1, bottom), color);
+	};
+	auto columnRight = [&](float k, float top, float bottom, rgb_color color) {
+		fDrawingEngine->FillRect(BRect(t.right - (k + 1) * u + 1, top,
+			t.right - k * u, bottom), color);
+	};
+	auto row = [&](float k, float left, float right, rgb_color color) {
+		fDrawingEngine->FillRect(BRect(left, t.top + k * u, right,
+			t.top + (k + 1) * u - 1), color);
+	};
+	auto rowUp = [&](float k, float left, float right, rgb_color color) {
+		fDrawingEngine->FillRect(BRect(left, t.bottom - (k + 1) * u + 1,
+			right, t.bottom - k * u), color);
+	};
 
 	BRect area(tabRect.left, tabRect.top, tabRect.right, bottom);
 	if (skirtOnly)
@@ -642,85 +689,69 @@ SmokeDecorator::_DrawTabBody(Decorator::Tab* tab, bool skirtOnly)
 		BGradientLinear gradient;
 		gradient.AddColor(palette.gradientTop, 0);
 		gradient.AddColor(palette.gradientBottom, 255);
-		gradient.SetStart(BPoint(tabRect.left + 2, tabRect.top));
+		gradient.SetStart(BPoint(tabRect.left + 2 * u, tabRect.top));
 		gradient.SetEnd(BPoint(tabRect.right, tabRect.top));
-		fDrawingEngine->FillRect(BRect(tabRect.left + 2, tabRect.top + 2,
-			tabRect.right, tabRect.bottom - 2), gradient);
-		fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.RightTop(),
-			palette.outer);
-		fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.LeftBottom(),
-			palette.outer);
-		fDrawingEngine->StrokeLine(tabRect.LeftBottom(), tabRect.RightBottom(),
-			palette.outer);
-		fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, tabRect.top + 1),
-			BPoint(tabRect.right, tabRect.top + 1), palette.light);
-		fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, tabRect.top + 1),
-			BPoint(tabRect.left + 1, tabRect.bottom - 1), palette.light);
-		fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1,
-			tabRect.bottom - 1), BPoint(tabRect.right, tabRect.bottom - 1),
-			palette.light);
+		fDrawingEngine->FillRect(BRect(tabRect.left + 2 * u,
+			tabRect.top + 2 * u, tabRect.right, tabRect.bottom - 2 * u),
+			gradient);
+		row(0, t.left, t.right, palette.outer);
+		column(0, t.top, t.bottom, palette.outer);
+		rowUp(0, t.left, t.right, palette.outer);
+		row(1, t.left + u, t.right, palette.light);
+		column(1, t.top + u, t.bottom - u, palette.light);
+		rowUp(1, t.left + u, t.right, palette.light);
 		return;
 	}
 
 	BGradientLinear gradient;
 	gradient.AddColor(palette.gradientTop, 0);
 	gradient.AddColor(palette.gradientBottom, 255);
-	gradient.SetStart(BPoint(tabRect.left, tabRect.top + 2));
+	gradient.SetStart(BPoint(tabRect.left, tabRect.top + 2 * u));
 	gradient.SetEnd(BPoint(tabRect.left, bottom));
 
 	BGradientLinear shadow;
 	shadow.AddColor(shift(palette.gradientTop, -20), 0);
 	shadow.AddColor(shift(palette.gradientBottom, -20), 255);
-	shadow.SetStart(BPoint(tabRect.left, tabRect.top + 2));
+	shadow.SetStart(BPoint(tabRect.left, tabRect.top + 2 * u));
 	shadow.SetEnd(BPoint(tabRect.left, bottom));
 
 	const bool atLeftEdge = tabRect.left <= fBorderRect.left;
-	const float fillTop = std::max(area.top, tabRect.top + 2);
+	const float fillTop = std::max(area.top, tabRect.top + 2 * u);
 
 	// the shading, and the shadow along the left
-	BRect fill(tabRect.left + 3, fillTop, tabRect.right - 2, bottom);
+	BRect fill(tabRect.left + 3 * u, fillTop, tabRect.right - 2 * u, bottom);
 	if (skirtOnly && !atLeftEdge)
-		fill.left = tabRect.left + 2;
+		fill.left = tabRect.left + 2 * u;
 	if (fill.IsValid())
 		fDrawingEngine->FillRect(fill, gradient);
 	if (!skirtOnly || atLeftEdge) {
-		fDrawingEngine->FillRect(BRect(tabRect.left + 2, fillTop,
-			tabRect.left + 2, bottom), shadow);
+		fDrawingEngine->FillRect(BRect(tabRect.left + 2 * u, fillTop,
+			tabRect.left + 3 * u - 1, bottom), shadow);
 	}
 
 	if (skirtOnly) {
 		if (atLeftEdge) {
-			fDrawingEngine->StrokeLine(BPoint(tabRect.left, area.top),
-				BPoint(tabRect.left, bottom), palette.outer);
-			fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, area.top),
-				BPoint(tabRect.left + 1, bottom), palette.light);
+			column(0, area.top, bottom, palette.outer);
+			column(1, area.top, bottom, palette.light);
 		}
 		// the tab's light edge on the right, down to the frame's light line
-		fDrawingEngine->StrokeLine(BPoint(tabRect.right - 1, area.top),
-			BPoint(tabRect.right - 1, std::min(bottom, fTopBorder.top + 1)),
-			palette.light);
+		columnRight(1, area.top,
+			std::min(bottom, fTopBorder.top + 2 * u - 1), palette.light);
 		return;
 	}
 
 	// the edges, down to the frame (the skirt's are drawn with the frame)
 	const float edgeBottom = std::min(bottom, tabRect.bottom);
-	fDrawingEngine->StrokeLine(tabRect.LeftTop(), tabRect.RightTop(),
-		palette.outer);
-	fDrawingEngine->StrokeLine(tabRect.LeftTop(),
-		BPoint(tabRect.left, edgeBottom), palette.outer);
-	fDrawingEngine->StrokeLine(tabRect.RightTop(),
-		BPoint(tabRect.right, edgeBottom), palette.outer);
-	fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, tabRect.top + 1),
-		BPoint(tabRect.right - 1, tabRect.top + 1), palette.light);
-	fDrawingEngine->StrokeLine(BPoint(tabRect.left + 1, tabRect.top + 1),
-		BPoint(tabRect.left + 1, edgeBottom), palette.light);
-	fDrawingEngine->StrokeLine(BPoint(tabRect.right - 1, tabRect.top + 1),
-		BPoint(tabRect.right - 1, edgeBottom), palette.light);
+	row(0, t.left, t.right, palette.outer);
+	column(0, t.top, edgeBottom, palette.outer);
+	columnRight(0, t.top, edgeBottom, palette.outer);
+	row(1, t.left + u, t.right - u, palette.light);
+	column(1, t.top + u, edgeBottom, palette.light);
+	columnRight(1, t.top + u, edgeBottom, palette.light);
 
 	if (!hasSkirt) {
 		// a floating window's tab has no skirt; its bottom is the frame's
-		fDrawingEngine->StrokeLine(BPoint(tabRect.left + 2, tabRect.top + 2),
-			BPoint(tabRect.left + 2, tabRect.bottom), palette.face);
+		column(2, t.top + 2 * u, t.bottom, palette.face);
 	}
 }
 
@@ -740,16 +771,18 @@ SmokeDecorator::_FillTabShading(Decorator::Tab* tab, BRect rect)
 	BGradientLinear gradient;
 	gradient.AddColor(palette.gradientTop, 0);
 	gradient.AddColor(palette.gradientBottom, 255);
+	const float unit = ui_unit();
 	if (tab->look == kLeftTitledWindowLook) {
-		gradient.SetStart(BPoint(tabRect.left + 2, tabRect.top));
+		gradient.SetStart(BPoint(tabRect.left + 2 * unit, tabRect.top));
 		gradient.SetEnd(BPoint(tabRect.right, tabRect.top));
 	} else {
-		gradient.SetStart(BPoint(tabRect.left, tabRect.top + 2));
+		gradient.SetStart(BPoint(tabRect.left, tabRect.top + 2 * unit));
 		gradient.SetEnd(BPoint(tabRect.left, bottom));
 	}
 
-	rect = rect & BRect(tabRect.left + 3, tabRect.top + 2, tabRect.right - 2,
-		bottom);
+	const float u = ui_unit();
+	rect = rect & BRect(tabRect.left + 3 * u, tabRect.top + 2 * u,
+		tabRect.right - 2 * u, bottom);
 	if (rect.IsValid())
 		fDrawingEngine->FillRect(rect, gradient);
 }
@@ -773,7 +806,9 @@ SmokeDecorator::_DrawResizeCorner(BRect invalid)
 		return;
 
 	const Palette palette = _CornerPalette(_TabFocus(fTopTab));
-	const int32 lines = fBorderWidth;
+	// each line and dot pixel a pixel wide at 100%
+	const float u = ui_unit();
+	const int32 lines = fBorderWidth / (int32)u;
 	for (int32 i = 0; i < lines; i++) {
 		rgb_color color;
 		if (i == 0)
@@ -785,42 +820,43 @@ SmokeDecorator::_DrawResizeCorner(BRect invalid)
 		else
 			color = palette.face;
 
-		fDrawingEngine->StrokeLine(BPoint(outer.right - i, corner.top),
-			BPoint(outer.right - i, outer.bottom - i), color);
-		fDrawingEngine->StrokeLine(BPoint(corner.left, outer.bottom - i),
-			BPoint(outer.right - i, outer.bottom - i), color);
+		const float o = i * u;
+		fDrawingEngine->FillRect(BRect(outer.right - o - u + 1, corner.top,
+			outer.right - o, outer.bottom - o), color);
+		fDrawingEngine->FillRect(BRect(corner.left, outer.bottom - o - u + 1,
+			outer.right - o, outer.bottom - o), color);
 	}
 
 	if (fTopTab->look != B_DOCUMENT_WINDOW_LOOK)
 		return;
 
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(),
-		palette.inner);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(),
-		palette.inner);
-	fDrawingEngine->StrokeLine(BPoint(corner.left + 1, corner.top + 1),
-		BPoint(corner.right, corner.top + 1), palette.light);
-	fDrawingEngine->StrokeLine(BPoint(corner.left + 1, corner.top + 1),
-		BPoint(corner.left + 1, corner.bottom), palette.light);
-	fDrawingEngine->StrokeLine(BPoint(corner.left + 2, corner.top + 2),
-		BPoint(corner.left + 2, corner.bottom), shift(palette.gradientTop, -15));
+	const PixelGrid g(corner, u);
+	fDrawingEngine->FillRect(BRect(g.Left(0), g.Top(0), corner.right,
+		g.TopEnd(0)), palette.inner);
+	fDrawingEngine->FillRect(BRect(g.Left(0), g.Top(0), g.LeftEnd(0),
+		corner.bottom), palette.inner);
+	fDrawingEngine->FillRect(BRect(g.Left(1), g.Top(1), corner.right,
+		g.TopEnd(1)), palette.light);
+	fDrawingEngine->FillRect(BRect(g.Left(1), g.Top(1), g.LeftEnd(1),
+		corner.bottom), palette.light);
+	fDrawingEngine->FillRect(BRect(g.Left(2), g.Top(2), g.LeftEnd(2),
+		corner.bottom), shift(palette.gradientTop, -15));
 
 	BGradientLinear gradient;
 	gradient.AddColor(palette.gradientTop, 0);
 	gradient.AddColor(palette.gradientBottom, 255);
-	gradient.SetStart(BPoint(corner.left + 3, corner.top));
+	gradient.SetStart(BPoint(g.Left(3), corner.top));
 	gradient.SetEnd(BPoint(corner.right, corner.top));
-	fDrawingEngine->FillRect(BRect(corner.left + 3, corner.top + 2,
-		corner.right, corner.bottom), gradient);
+	fDrawingEngine->FillRect(BRect(g.Left(3), g.Top(2), corner.right,
+		corner.bottom), gradient);
 
 	// the dots, counted from the corner in steps of three
-	const float scale = _Scale();
-	const float pixel = std::max(1.0f, floorf(scale));
+	const float pixel = u;
 	const int32 dots[][2] = { { 1, 3 }, { 2, 2 }, { 1, 2 }, { 3, 1 },
 		{ 2, 1 }, { 1, 1 } };
 	for (size_t i = 0; i < sizeof(dots) / sizeof(dots[0]); i++) {
-		const float x = corner.right - roundf((dots[i][0] * 3 - 1) * scale);
-		const float y = corner.bottom - roundf((dots[i][1] * 3 - 1) * scale);
+		const float x = corner.right - (dots[i][0] * 3 - 1) * u;
+		const float y = corner.bottom - (dots[i][1] * 3 - 1) * u;
 		fDrawingEngine->FillRect(BRect(x, y, x + pixel - 1, y + pixel - 1),
 			palette.glyphShade);
 		fDrawingEngine->FillRect(BRect(x + pixel, y + pixel,
@@ -833,7 +869,7 @@ void
 SmokeDecorator::_DrawGlyph(const char* const* glyph, int32 width,
 	int32 height, BPoint origin, const Palette& palette, bool pressed)
 {
-	const float pixel = std::max(1.0f, floorf(_Scale()));
+	const float pixel = ui_unit();
 	if (pressed)
 		origin += BPoint(pixel, pixel);
 
@@ -870,8 +906,9 @@ void
 SmokeDecorator::GetRoundedShape(std::vector<ShapeRect>& shape) const
 {
 	GetShape(shape);
-	RoundedDecorator::RoundShape(shape, fTopTab->look, kFrameCornerRadius,
-		kTabCornerRadius);
+	const int32 unit = (int32)ui_unit();
+	RoundedDecorator::RoundShape(shape, fTopTab->look,
+		kFrameCornerRadius * unit, kTabCornerRadius * unit);
 }
 
 

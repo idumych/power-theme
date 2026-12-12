@@ -10,6 +10,9 @@
 # without the engine or with an older interface refuses it, and keeps its
 # default decorator.
 #
+# Expose Air Dark is a style of its own, on src/styles/StyleKit.h, and needs
+# no shim; it has no decorator to build on Haiku.
+#
 #   sh tools/build-styles.sh [--dest=DIR] [NAME...]
 #
 #   --dest  where to put them, in "decorators" (default: build/prebuilt)
@@ -35,7 +38,7 @@ done
 
 shim=$here/src/styles/shim
 flags="-O2 -Wall -Wno-multichar -Wno-unused-variable -fPIC -std=gnu++17
-	-I$shim -I$here/src/styles/include
+	-I$shim -I$here/src/styles/include -I$here/src/controllook-kit
 	-Dinstantiate_decor_addon=shim_instantiate_decor_addon"
 build=$(mktemp -d "${TMPDIR:-/tmp}/styles.XXXXXX") || fail "no temporary folder"
 mkdir -p "$dest/decorators" || fail "can't create $dest/decorators"
@@ -73,6 +76,40 @@ for entry in $decorators; do
 		-Wl,-Bsymbolic -Wl,--no-undefined \
 		-o "$output" $files $tab "$shim/StyleShim.cpp" -lbe -lstdc++ 2>&1 \
 		|| fail "$name: doesn't build"
+	for rdef in "$folder"/$resources; do
+		[ -f "$rdef" ] || continue
+		rc -o "$build/$name.rsrc" "$rdef" 2>&1 || fail "$name: rc failed"
+		xres -o "$output" "$build/$name.rsrc" 2>&1 \
+			|| fail "$name: xres failed"
+	done
+	mimeset -f "$output" 2>/dev/null
+done
+
+# Styles written for the style interface itself, on StyleKit (src/styles),
+# rather than decorators built against the shim: name:folder:sources:resources
+styles="ExposeAirDark:src/third_party/expose/style:ExposeAirStyle.cpp:resources.rdef"
+
+for entry in $styles; do
+	name=$(echo "$entry" | cut -d: -f1)
+	if [ -n "$names" ]; then
+		case " $names " in *" $name "*) ;; *) continue ;; esac
+	fi
+	folder=$here/$(echo "$entry" | cut -d: -f2)
+	sources=$(echo "$entry" | cut -d: -f3)
+	resources=$(echo "$entry" | cut -d: -f4)
+
+	files=""
+	for file in "$folder"/$sources; do
+		files="$files $file"
+	done
+
+	output=$dest/decorators/$name
+	echo "g++ $name"
+	# shellcheck disable=SC2086
+	g++ -O2 -Wall -Wno-multichar -fPIC -std=gnu++17 -I"$here/src/styles" \
+		-I"$here/src/styles/include" -I"$here/src/controllook-kit" \
+		-I"$folder" -shared -s -Wl,--no-undefined -o "$output" $files \
+		-lbe -lstdc++ 2>&1 || fail "$name: doesn't build"
 	for rdef in "$folder"/$resources; do
 		[ -f "$rdef" ] || continue
 		rc -o "$build/$name.rsrc" "$rdef" 2>&1 || fail "$name: rc failed"

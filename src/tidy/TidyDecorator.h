@@ -74,6 +74,7 @@ protected:
 									float* inset) const;
 
 	virtual	void				_GetFootprint(BRegion* region);
+	virtual	void				_ResizeBy(BPoint offset, BRegion* dirty);
 
 	virtual	void				_FontsChanged(DesktopSettings& settings,
 									BRegion* updateRegion = NULL);
@@ -87,6 +88,9 @@ private:
 									const DesktopSettings& settings);
 			bool				_HasThinTop() const;
 			float				_Scale() const;
+			float				_Unit() const;
+			float				_ThinTop() const;
+			float				_MenuBarLine() const;
 			float				_TabHeight() const;
 			bool				_TabFocus(Decorator::Tab* tab) const;
 			rgb_color			_Outline(bool focus) const;
