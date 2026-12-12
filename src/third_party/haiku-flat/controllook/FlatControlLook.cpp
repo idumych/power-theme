@@ -1704,13 +1704,17 @@ FlatControlLook::DrawSplitter(BView* view, BRect& rect, const BRect& updateRect,
 	if (borders != 0 && rect.Width() > 3 && rect.Height() > 3)
 		DrawRaisedBorder(view, rect, updateRect, background, flags, borders);
 
+	// the dots are blocks of the scale's whole pixels, in a strip two of
+	// them wide
+	const float u = client_ui_unit();
+
 	// dots and rest of background
 	if (orientation == B_HORIZONTAL) {
 		if (rect.Width() > 2) {
 			// background on left/right
 			BRegion region(rect);
-			rect.left = floorf((rect.left + rect.right) / 2.0 - 0.5);
-			rect.right = rect.left + 1;
+			rect.left = floorf((rect.left + rect.right + 1) / 2.0 - u);
+			rect.right = rect.left + 2 * u - 1;
 			region.Exclude(rect);
 			view->SetHighColor(background);
 			view->FillRegion(&region);
@@ -1739,21 +1743,22 @@ FlatControlLook::DrawSplitter(BView* view, BRect& rect, const BRect& updateRect,
 					break;
 			}
 			view->SetHighColor(col1);
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
+			view->FillRect(BRect(dot.x, dot.y, dot.x + u - 1, dot.y + u - 1),
+				B_SOLID_LOW);
 			view->SetHighColor(col2);
-			dot.x++;
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
-			dot.x -= 1.0;
+			view->FillRect(BRect(dot.x + u, dot.y, dot.x + 2 * u - 1,
+				dot.y + u - 1), B_SOLID_LOW);
+
 			// next pixel
 			num++;
-			dot.y++;
+			dot.y += u;
 		}
 	} else {
 		if (rect.Height() > 2) {
 			// background on left/right
 			BRegion region(rect);
-			rect.top = floorf((rect.top + rect.bottom) / 2.0 - 0.5);
-			rect.bottom = rect.top + 1;
+			rect.top = floorf((rect.top + rect.bottom + 1) / 2.0 - u);
+			rect.bottom = rect.top + 2 * u - 1;
 			region.Exclude(rect);
 			view->SetHighColor(background);
 			view->FillRegion(&region);
@@ -1782,14 +1787,15 @@ FlatControlLook::DrawSplitter(BView* view, BRect& rect, const BRect& updateRect,
 					break;
 			}
 			view->SetHighColor(col1);
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
+			view->FillRect(BRect(dot.x, dot.y, dot.x + u - 1, dot.y + u - 1),
+				B_SOLID_LOW);
 			view->SetHighColor(col2);
-			dot.y++;
-			view->StrokeLine(dot, dot, B_SOLID_LOW);
-			dot.y -= 1.0;
+			view->FillRect(BRect(dot.x, dot.y + u, dot.x + u - 1,
+				dot.y + 2 * u - 1), B_SOLID_LOW);
+
 			// next pixel
 			num++;
-			dot.x++;
+			dot.x += u;
 		}
 	}
 }

@@ -58,6 +58,8 @@ public:
 
 	struct Geometry {
 		float					scale;
+		float					unit;
+			// how many pixels across a pixel of the 100% drawing is
 		float					sideBorder;
 		float					topBand;
 		float					tabHeight;
@@ -79,6 +81,11 @@ public:
 		float					shelfMargin;
 		float					shelfRise;
 		float					slope;
+		float					hatchStart;
+			// where the title starts past the flap's width
+		float					resizeKnob;
+		float					gripLength;
+		float					borderResizeLength;
 	};
 
 								GonxDecorator(DesktopSettings& settings,
@@ -167,7 +174,8 @@ private:
 
 			void				_IncludeTopRounded(BRegion* region,
 									BRect rect, float leftRadius,
-									float rightRadius) const;
+									float rightRadius,
+									float bottomRightRadius = 0) const;
 			void				_IncludeShelf(BRegion* region, Tab* tab) const;
 
 			void				_FillTopRounded(BRect rect, float leftRadius,
