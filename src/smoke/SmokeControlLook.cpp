@@ -790,13 +790,18 @@ SmokeControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	const rgb_color dark = shift(base, 29);
 	const rgb_color light = shift(base, 61);
 
+	// as wide as the border BScrollBar leaves: the scale, rounded down
+	const int32 width = (int32)floorf(std::max(1.0f, client_ui_scale())
+		+ 0.001f);
 	view->PushState();
-	view->BeginLineArray(4);
-	view->AddLine(rect.LeftTop(), rect.RightTop(), dark);
-	view->AddLine(BPoint(rect.left, rect.top + 1), rect.LeftBottom(), dark);
-	view->AddLine(BPoint(rect.right, rect.top + 1), rect.RightBottom(), light);
-	view->AddLine(BPoint(rect.left + 1, rect.bottom), rect.RightBottom(),
-		light);
+	view->BeginLineArray(4 * width);
+	for (int32 i = 0; i < width; i++) {
+		const BRect r = rect.InsetByCopy(i, i);
+		view->AddLine(r.LeftTop(), r.RightTop(), dark);
+		view->AddLine(BPoint(r.left, r.top + 1), r.LeftBottom(), dark);
+		view->AddLine(BPoint(r.right, r.top + 1), r.RightBottom(), light);
+		view->AddLine(BPoint(r.left + 1, r.bottom), r.RightBottom(), light);
+	}
 	view->EndLineArray();
 	view->PopState();
 }

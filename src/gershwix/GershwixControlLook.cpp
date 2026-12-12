@@ -1045,7 +1045,11 @@ GershwixControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(kScrollBorder);
-	view->StrokeRect(rect);
+	// as wide as the border BScrollBar leaves: the scale, rounded down
+	const int32 width = (int32)floorf(std::max(1.0f, client_ui_scale())
+		+ 0.001f);
+	for (int32 i = 0; i < width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 	view->PopState();
 }
 
