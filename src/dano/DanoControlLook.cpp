@@ -174,14 +174,6 @@ mix(rgb_color a, rgb_color b, float amount)
 }
 
 
-static void
-pixel(BView* view, float x, float y, const rgb_color& color)
-{
-	view->SetHighColor(color);
-	view->FillRect(BRect(x, y, x, y));
-}
-
-
 //!	A pixel of a 100% drawing, a block \a unit pixels square at (\a x, \a y).
 static void
 block(BView* view, float x, float y, float unit, const rgb_color& color)
@@ -840,20 +832,24 @@ DanoControlLook::DrawMenuBarBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	// a highlight along the top and left; two shades along the bottom
+	// a highlight along the top and left; two shades along the bottom, each
+	// a pixel wide at 100%
+	const float unit = client_ui_unit();
 	const rgb_color light = mix(base, kWhite, 0.6f);
-	_DrawFrame(view, rect, light, light, base, kFrameInner, borders);
+	for (int32 i = 0; i < (int32)unit; i++)
+		_DrawFrame(view, rect, light, light, base, kFrameInner, borders);
 
 	view->PushState();
 	if ((borders & B_BOTTOM_BORDER) != 0) {
 		view->SetHighColor(kFrameOuter);
-		view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
+		view->FillRect(BRect(rect.left, rect.bottom - unit + 1, rect.right,
+			rect.bottom));
 	}
 
 	// menus draw their items in the view's colours afterwards: leave them
 	BRect fill(rect);
 	if ((borders & B_BOTTOM_BORDER) != 0)
-		fill.bottom--;
+		fill.bottom -= unit;
 	view->SetHighColor(base);
 	view->FillRect(fill);
 	view->PopState();
@@ -868,8 +864,10 @@ DanoControlLook::DrawMenuBackground(BView* view, BRect& rect,
 	if (!ShouldDraw(view, rect, updateRect))
 		return;
 
-	// a white edge along the top and left, inside the window's own border
-	_DrawFrame(view, rect, kFace, kFace, base, base, borders);
+	// a white edge along the top and left, inside the window's own border,
+	// a pixel wide at 100%
+	for (int32 i = 0; i < (int32)client_ui_unit(); i++)
+		_DrawFrame(view, rect, kFace, kFace, base, base, borders);
 
 	view->PushState();
 	view->SetHighColor(base);
@@ -890,13 +888,15 @@ DanoControlLook::DrawMenuItemBackground(BView* view, BRect& rect,
 	// it must be left as it was
 	view->PushState();
 
-	// a blue bar with a dark outline and softly cut corners
-	fill_cut(view, rect, 1, mix(base, kBlack, 0.6f));
-	fill_cut(view, rect.InsetByCopy(1, 1), 0, base);
+	// a blue bar with a dark outline and softly cut corners, each of its
+	// pixels at 100% a block of the scale's whole pixels
+	const float unit = client_ui_unit();
+	fill_cut(view, rect, 1, mix(base, kBlack, 0.6f), unit);
+	fill_cut(view, rect.InsetByCopy(unit, unit), 0, base, unit);
 
 	view->PopState();
 
-	rect.InsetBy(1, 1);
+	rect.InsetBy(unit, unit);
 }
 
 
@@ -1020,8 +1020,9 @@ DanoControlLook::DrawGroupFrame(BView* view, BRect& rect,
 {
 	if (dynamic_cast<BTabView*>(view) != NULL) {
 		// a tab's page continues its tab: white on the top and left, dark on the
-		// right and bottom
-		_DrawFrame(view, rect, kWhite, kWhite, kTabDark, kTabDark, borders);
+		// right and bottom, a pixel wide at 100% as the tab's lines
+		for (int32 i = 0; i < (int32)client_ui_unit(); i++)
+			_DrawFrame(view, rect, kWhite, kWhite, kTabDark, kTabDark, borders);
 		return;
 	}
 	if (borders != B_ALL_BORDERS) {
@@ -1031,25 +1032,26 @@ DanoControlLook::DrawGroupFrame(BView* view, BRect& rect,
 	}
 
 	// One grey line with stepped corners, and a thick band along the top that
-	// the label interrupts; BBox draws that over it afterwards.
+	// the label interrupts; BBox draws that over it afterwards. Each of their
+	// pixels at 100% is a block of the scale's whole pixels.
+	const float u = client_ui_unit();
 	view->PushState();
-	fill_cut(view, rect, 2, kGroup);
-	fill_cut(view, rect.InsetByCopy(1, 1), 1, base);
+	fill_cut(view, rect, 2, kGroup, u);
+	fill_cut(view, rect.InsetByCopy(u, u), 1, base, u);
 
-	BRect band(rect.left, rect.top - 2, rect.right, rect.top + 2);
+	BRect band(rect.left, rect.top - 2 * u, rect.right, rect.top + 3 * u - 1);
 	if (band.top < view->Bounds().top)
 		band.top = view->Bounds().top;
+	const PixelGrid g(band, u);
 	view->SetHighColor(kGroup);
-	view->FillRect(BRect(band.left + 2, band.top, band.right - 2, band.bottom));
-	view->FillRect(BRect(band.left + 1, band.top + 1, band.left + 1,
-		band.bottom));
-	view->FillRect(BRect(band.right - 1, band.top + 1, band.right - 1,
-		band.bottom));
-	view->FillRect(BRect(band.left, band.top + 2, band.left, band.bottom));
-	view->FillRect(BRect(band.right, band.top + 2, band.right, band.bottom));
+	view->FillRect(BRect(g.Left(2), band.top, g.Right(2), band.bottom));
+	view->FillRect(BRect(g.Left(1), g.Top(1), g.LeftEnd(1), band.bottom));
+	view->FillRect(BRect(g.RightStart(1), g.Top(1), g.Right(1), band.bottom));
+	view->FillRect(BRect(g.Left(0), g.Top(2), g.LeftEnd(0), band.bottom));
+	view->FillRect(BRect(g.RightStart(0), g.Top(2), g.Right(0), band.bottom));
 	view->PopState();
 
-	rect.InsetBy(3, 3);
+	rect.InsetBy(3 * u, 3 * u);
 }
 
 
@@ -1076,12 +1078,18 @@ DanoControlLook::DrawScrollViewFrame(BView* view, BRect& rect,
 	// Haiku's look has laid out and painted what goes inside; give it Dano's
 	// sunken edge: two lines dark along the top and left, a white one outside
 	// a dark one along the bottom and right.
+	// Each line is as wide as Haiku's look made room for it.
 	outer = rect;
 	view->PushState();
-	_DrawFrame(view, outer, kFrameOuter, kFrameOuter, kWhite, kWhite, borders);
+	for (int32 i = 0; i < client_line_width(0); i++) {
+		_DrawFrame(view, outer, kFrameOuter, kFrameOuter, kWhite, kWhite,
+			borders);
+	}
 	if ((flags & B_FOCUSED) == 0) {
-		_DrawFrame(view, outer, kFrameInner, kFrameInner, kFrameInner,
-			kFrameInner, borders);
+		for (int32 i = 0; i < client_line_width(1); i++) {
+			_DrawFrame(view, outer, kFrameInner, kFrameInner, kFrameInner,
+				kFrameInner, borders);
+		}
 	}
 	view->PopState();
 
@@ -1103,12 +1111,15 @@ DanoControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	const bool disabled = (flags & B_DISABLED) != 0;
 	const rgb_color face = down ? kTrough : base;
 
+	// the edge a pixel wide at 100%
 	BRect inner(rect);
-	if (down) {
-		_DrawFrame(view, inner, kButtonEdge, kButtonEdge, kWhite, kWhite);
-	} else {
-		_DrawFrame(view, inner, disabled ? base : kWhite,
-			disabled ? base : kWhite, kButtonEdge, kButtonEdge);
+	for (int32 i = 0; i < (int32)client_ui_unit(); i++) {
+		if (down) {
+			_DrawFrame(view, inner, kButtonEdge, kButtonEdge, kWhite, kWhite);
+		} else {
+			_DrawFrame(view, inner, disabled ? base : kWhite,
+				disabled ? base : kWhite, kButtonEdge, kButtonEdge);
+		}
 	}
 	view->SetHighColor(face);
 	view->FillRect(inner);
@@ -1133,14 +1144,16 @@ DanoControlLook::DrawScrollBarBackground(BView* view, BRect& rect1,
 
 	// the thumb's shadow falls on the part of the trough after it
 	if ((flags & B_DISABLED) == 0 && rect2.IsValid()) {
+		// a pixel wide at 100%
+		const float unit = client_ui_unit();
 		view->PushState();
 		view->SetHighColor(kThumbEnd);
 		if (orientation == B_HORIZONTAL) {
-			view->FillRect(BRect(rect2.left, rect2.top, rect2.left,
-				rect2.bottom));
+			view->FillRect(BRect(rect2.left, rect2.top,
+				rect2.left + unit - 1, rect2.bottom));
 		} else {
 			view->FillRect(BRect(rect2.left, rect2.top, rect2.right,
-				rect2.top));
+				rect2.top + unit - 1));
 		}
 		view->PopState();
 	}
@@ -1169,16 +1182,22 @@ DanoControlLook::DrawScrollBarBackground(BView* view, BRect& rect,
 	view->SetHighColor(kTrough);
 	view->FillRect(rect);
 
-	// sunken: darker along the side the light comes from
+	// sunken: darker along the side the light comes from; two pixels and
+	// one at 100%
+	const float u = client_ui_unit();
 	view->SetHighColor(kTroughEdge);
 	if (orientation == B_HORIZONTAL) {
-		view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top + 1));
+		view->FillRect(BRect(rect.left, rect.top, rect.right,
+			rect.top + 2 * u - 1));
 		view->SetHighColor(base);
-		view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
+		view->FillRect(BRect(rect.left, rect.bottom - u + 1, rect.right,
+			rect.bottom));
 	} else {
-		view->FillRect(BRect(rect.left, rect.top, rect.left + 1, rect.bottom));
+		view->FillRect(BRect(rect.left, rect.top, rect.left + 2 * u - 1,
+			rect.bottom));
 		view->SetHighColor(base);
-		view->FillRect(BRect(rect.right, rect.top, rect.right, rect.bottom));
+		view->FillRect(BRect(rect.right - u + 1, rect.top, rect.right,
+			rect.bottom));
 	}
 
 	view->PopState();
@@ -1203,28 +1222,39 @@ DanoControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 		return;
 	}
 
+	// each pixel of the 100% drawing a block of the scale's whole pixels
+	const float u = client_ui_unit();
 	BRect inner(rect);
-	_DrawFrame(view, inner, kWhite, kWhite, kTroughEdge, kTroughEdge);
+	for (int32 i = 0; i < (int32)u; i++)
+		_DrawFrame(view, inner, kWhite, kWhite, kTroughEdge, kTroughEdge);
 	view->SetHighColor(base);
 	view->FillRect(inner);
 
 	// three small raised bars across the middle, whatever the knob style
-	const float along = orientation == B_HORIZONTAL ? inner.Width() : inner.Height();
-	const float across = orientation == B_HORIZONTAL ? inner.Height() : inner.Width();
+	const float along = floorf(((orientation == B_HORIZONTAL
+		? inner.Width() : inner.Height()) + 1) / u) - 1;
+	const float across = floorf(((orientation == B_HORIZONTAL
+		? inner.Height() : inner.Width()) + 1) / u) - 1;
 	if (along >= 14 && across >= 5) {
-		const BPoint center(floorf((inner.left + inner.right) / 2),
-			floorf((inner.top + inner.bottom) / 2));
-		const float reach = floorf(std::min(across, 12.0f) / 2) - 2;
+		// where the middle bar's middle block starts
+		const BPoint center(floorf((inner.left + inner.right + 1 - u) / 2),
+			floorf((inner.top + inner.bottom + 1 - u) / 2));
+		const float reach = (floorf(std::min(across, 12.0f) / 2) - 2) * u;
 		for (int32 i = -1; i <= 1; i++) {
 			BRect bar;
 			if (orientation == B_HORIZONTAL) {
-				const float x = center.x + i * 4;
-				bar.Set(x - 1, center.y - reach, x + 1, center.y + reach);
+				const float x = center.x + i * 4 * u;
+				bar.Set(x - u, center.y - reach, x + 2 * u - 1,
+					center.y + reach + u - 1);
 			} else {
-				const float y = center.y + i * 4;
-				bar.Set(center.x - reach, y - 1, center.x + reach, y + 1);
+				const float y = center.y + i * 4 * u;
+				bar.Set(center.x - reach, y - u, center.x + reach + u - 1,
+					y + 2 * u - 1);
 			}
-			_DrawFrame(view, bar, kWhite, kWhite, kTroughEdge, kTroughEdge);
+			for (int32 j = 0; j < (int32)u; j++) {
+				_DrawFrame(view, bar, kWhite, kWhite, kTroughEdge,
+					kTroughEdge);
+			}
 		}
 	}
 
@@ -1500,24 +1530,32 @@ DanoControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	view->PushState();
 
-	fill_cut(view, rect, 1, kBlack);
-	pixel(view, rect.left, rect.top, base);
-	pixel(view, rect.right, rect.top, base);
-	pixel(view, rect.left, rect.bottom, base);
-	pixel(view, rect.right, rect.bottom, base);
+	// each pixel of the 100% drawing a block of the scale's whole pixels
+	const float u = client_ui_unit();
+	const int32 lines = (int32)u;
+	fill_cut(view, rect, 1, kBlack, u);
+	const PixelGrid g(rect, u);
+	block(view, g.Left(0), g.Top(0), u, base);
+	block(view, g.RightStart(0), g.Top(0), u, base);
+	block(view, g.Left(0), g.BottomStart(0), u, base);
+	block(view, g.RightStart(0), g.BottomStart(0), u, base);
 
-	BRect inner = rect.InsetByCopy(1, 1);
+	BRect inner = rect.InsetByCopy(u, u);
 	const float split = std::max(inner.left - 1,
 		std::min(floorf(progressPosition), inner.right));
 
 	if (split >= inner.left) {
 		BRect full(inner.left, inner.top, split, inner.bottom);
-		_DrawFrame(view, full, mix(barColor, kBlack, 0.3f),
-			mix(barColor, kBlack, 0.3f), barColor, barColor,
-			B_LEFT_BORDER | B_TOP_BORDER);
-		_DrawFrame(view, full, mix(barColor, kBlack, 0.15f),
-			mix(barColor, kBlack, 0.15f), barColor, barColor,
-			B_LEFT_BORDER | B_TOP_BORDER);
+		for (int32 i = 0; i < lines; i++) {
+			_DrawFrame(view, full, mix(barColor, kBlack, 0.3f),
+				mix(barColor, kBlack, 0.3f), barColor, barColor,
+				B_LEFT_BORDER | B_TOP_BORDER);
+		}
+		for (int32 i = 0; i < lines; i++) {
+			_DrawFrame(view, full, mix(barColor, kBlack, 0.15f),
+				mix(barColor, kBlack, 0.15f), barColor, barColor,
+				B_LEFT_BORDER | B_TOP_BORDER);
+		}
 		view->SetHighColor(barColor);
 		view->FillRect(full);
 	}
@@ -1526,14 +1564,18 @@ DanoControlLook::DrawStatusBar(BView* view, BRect& rect,
 		BRect empty(split + 1, inner.top, inner.right, inner.bottom);
 		if (split >= inner.left) {
 			view->SetHighColor(kBlack);
-			view->FillRect(BRect(empty.left, empty.top, empty.left,
+			view->FillRect(BRect(empty.left, empty.top, empty.left + u - 1,
 				empty.bottom));
-			empty.left++;
+			empty.left += u;
 		}
-		_DrawFrame(view, empty, kStatusEdge, kStatusEdge, kStatusEmpty,
-			kStatusEmpty, B_LEFT_BORDER | B_TOP_BORDER);
-		_DrawFrame(view, empty, kStatusInner, kStatusInner, kStatusEmpty,
-			kStatusEmpty, B_LEFT_BORDER | B_TOP_BORDER);
+		for (int32 i = 0; i < lines; i++) {
+			_DrawFrame(view, empty, kStatusEdge, kStatusEdge, kStatusEmpty,
+				kStatusEmpty, B_LEFT_BORDER | B_TOP_BORDER);
+		}
+		for (int32 i = 0; i < lines; i++) {
+			_DrawFrame(view, empty, kStatusInner, kStatusInner, kStatusEmpty,
+				kStatusEmpty, B_LEFT_BORDER | B_TOP_BORDER);
+		}
 		view->SetHighColor(kStatusEmpty);
 		view->FillRect(empty);
 	}
@@ -1785,8 +1827,10 @@ DanoControlLook::_FitButtonHeight(BView* view, BRect& rect, uint32 flags,
 	const float wanted = std::max(textHeight + roundf(5 * scale),
 		roundf(21 * scale)) + 4 * rows;
 
+	// BButton's own height is a pixel more than that at 100%, and as many
+	// pixels as that pixel scaled at the scale
 	const float height = rect.Height() + 1;
-	if (height <= wanted || height > automatic + 1)
+	if (height <= wanted || height > automatic + std::max(1.0f, roundf(scale)))
 		return;
 
 	const float extra = height - wanted;
@@ -1823,10 +1867,15 @@ void
 DanoControlLook::_DrawTriangle(BView* view, BRect rect, uint32 direction,
 	const rgb_color& outline, const rgb_color& fill)
 {
+	// drawn at its 100% size for the rect, each pixel a block of the scale's
+	// whole pixels
+	const int32 u = (int32)client_ui_unit();
 	const bool horizontal = direction == B_LEFT_ARROW
 		|| direction == B_RIGHT_ARROW;
-	const float across = (horizontal ? rect.Height() : rect.Width()) + 1;
-	const float along = (horizontal ? rect.Width() : rect.Height()) + 1;
+	const float across = floorf(((horizontal ? rect.Height() : rect.Width())
+		+ 1) / u);
+	const float along = floorf(((horizontal ? rect.Width() : rect.Height())
+		+ 1) / u);
 
 	int32 length = (int32)std::min(across * 0.85f, along * 1.6f);
 	if (length % 2 == 0)
@@ -1836,11 +1885,11 @@ DanoControlLook::_DrawTriangle(BView* view, BRect rect, uint32 direction,
 		std::min(roundf(length * 0.75f), along - 2));
 
 	const int32 originAcross = (int32)floorf((horizontal
-		? (rect.top + rect.bottom) : (rect.left + rect.right)) / 2)
-		- length / 2;
+		? (rect.top + rect.bottom + 1 - u)
+		: (rect.left + rect.right + 1 - u)) / 2) - length / 2 * u;
 	const int32 originAlong = (int32)floorf((horizontal
-		? (rect.left + rect.right) : (rect.top + rect.bottom)) / 2)
-		- depth / 2;
+		? (rect.left + rect.right + 1 - u)
+		: (rect.top + rect.bottom + 1 - u)) / 2) - depth / 2 * u;
 
 	// extent of each column across the base, from base to tip
 	int32 extent[length];
@@ -1861,27 +1910,27 @@ DanoControlLook::_DrawTriangle(BView* view, BRect rect, uint32 direction,
 
 			// j runs from the base towards the point
 			int32 x, y;
-			const int32 a = originAcross + k;
+			const int32 a = originAcross + k * u;
 			switch (direction) {
 				case B_RIGHT_ARROW:
-					x = originAlong + j;
+					x = originAlong + j * u;
 					y = a;
 					break;
 				case B_LEFT_ARROW:
-					x = originAlong + depth - 1 - j;
+					x = originAlong + (depth - 1 - j) * u;
 					y = a;
 					break;
 				case B_UP_ARROW:
 					x = a;
-					y = originAlong + depth - 1 - j;
+					y = originAlong + (depth - 1 - j) * u;
 					break;
 				case B_DOWN_ARROW:
 				default:
 					x = a;
-					y = originAlong + j;
+					y = originAlong + j * u;
 					break;
 			}
-			pixel(view, x, y, edge ? outline : fill);
+			block(view, x, y, u, edge ? outline : fill);
 		}
 	}
 
