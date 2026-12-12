@@ -1093,10 +1093,24 @@ ExposeDecorator::_DrawResizeCorner()
 		fFrame.right, fFrame.bottom);
 	fDrawingEngine->FillRect(corner, kFace);
 
-	// the diagonals two pixels in from the corner, each pixel a block of
-	// _Unit() pixels
-	const float unit = _Unit();
 	const rgb_color light = IsFocus(fTopTab) ? kLine : kInactiveLine;
+	const float unit = _Unit();
+	if (unit == 1) {
+		// at 100%, lines as they have always been drawn
+		for (int32 i = 0; i < 3; i++) {
+			const float reach = 3 + i * 4;
+			const float right = fFrame.right - 2;
+			const float bottom = fFrame.bottom - 2;
+			fDrawingEngine->StrokeLine(BPoint(right - reach, bottom),
+				BPoint(right, bottom - reach), light);
+			fDrawingEngine->StrokeLine(BPoint(right - reach + 1, bottom),
+				BPoint(right, bottom - reach + 1), kDarkLine);
+		}
+		return;
+	}
+
+	// scaled, the diagonals two pixels in from the corner, each pixel a block
+	// of _Unit() pixels
 	for (int32 i = 0; i < 3; i++) {
 		const int32 reach = 3 + i * 4;
 		for (int32 k = 0; k <= reach; k++) {
