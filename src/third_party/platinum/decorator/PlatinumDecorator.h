@@ -128,6 +128,7 @@ private:
 			bool				_IsSmall() const;
 			float				_Scale() const;
 			float				_TitleHeight() const;
+			float				_S(float value) const;
 			void				_LayoutTabs();
 			bool				_HasResizeCorner() const;
 

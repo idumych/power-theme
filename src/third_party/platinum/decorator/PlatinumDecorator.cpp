@@ -92,6 +92,18 @@ grey(uint8 level)
 }
 
 
+/*!	How many pixels across one pixel of the 100% drawing is: a whole number at
+	the user interface scale, so that the rings and buttons stay sharp; 1 where
+	the system has none.
+*/
+static float
+ui_unit()
+{
+	const float scale = decorator_ui_scale();
+	return scale > 0 ? std::max(1.0f, roundf(scale)) : 1;
+}
+
+
 static void
 offset_rect(BRect& rect, BPoint offset)
 {
@@ -248,20 +260,22 @@ PlatinumDecorator::UpdateColors(DesktopSettings& settings)
 void
 PlatinumDecorator::_DoLayout()
 {
+	// each ring a pixel wide at 100%
+	const float u = ui_unit();
 	switch ((int)fTopTab->look) {
 		case B_TITLED_WINDOW_LOOK:
 		case B_DOCUMENT_WINDOW_LOOK:
 		case B_MODAL_WINDOW_LOOK:
-			fBorderWidth = kRings;
+			fBorderWidth = (int32)(kRings * u);
 			break;
 
 		case B_FLOATING_WINDOW_LOOK:
 		case kLeftTitledWindowLook:
-			fBorderWidth = kSmallRings;
+			fBorderWidth = (int32)(kSmallRings * u);
 			break;
 
 		case B_BORDERED_WINDOW_LOOK:
-			fBorderWidth = 1;
+			fBorderWidth = (int32)u;
 			break;
 
 		default:
@@ -272,8 +286,8 @@ PlatinumDecorator::_DoLayout()
 	if (fBorderWidth > 0) {
 		// A window with a full title bar has only its last row for a top border. Those
 		// with frames have a shadow as well, one wider on the right and bottom.
-		const float shadow = fBorderWidth > 1 ? 1 : 0;
-		const float top = _HasFullTitleBar() ? 1 : fBorderWidth;
+		const float shadow = fBorderWidth > u ? u : 0;
+		const float top = _HasFullTitleBar() ? u : fBorderWidth;
 		fLeftBorder.Set(fFrame.left - fBorderWidth, fFrame.top,
 			fFrame.left - 1, fFrame.bottom);
 		fRightBorder.Set(fFrame.right + 1, fFrame.top,
@@ -292,9 +306,11 @@ PlatinumDecorator::_DoLayout()
 
 	fBorderRect = BRect(fTopBorder.LeftTop(), fBottomBorder.RightBottom());
 
-	if (fBorderWidth > 1) {
-		// the content's corner, as far in as a scroll bar's width
-		const float knob = roundf(kResizeCornerLength * _Scale()) + fBorderWidth;
+	if (fBorderWidth > u) {
+		// the content's corner, as far in as a scroll bar's width, and the frame
+		// and its shadow
+		const float knob = roundf(kResizeCornerLength * _Scale()) + fBorderWidth
+			+ u - 1;
 		fResizeRect.Set(fBottomBorder.right - knob,
 			fBottomBorder.bottom - knob, fBottomBorder.right,
 			fBottomBorder.bottom);
@@ -348,13 +364,16 @@ PlatinumDecorator::_DrawFrame(BRect rect)
 		|| !rect.IsValid())
 		return;
 
+	// each ring a block u pixels wide
+	const float u = ui_unit();
 	if (fTopTab->look == B_BORDERED_WINDOW_LOOK) {
-		fDrawingEngine->StrokeRect(fBorderRect, kOutline);
+		for (float i = 0; i < u; i++)
+			fDrawingEngine->StrokeRect(fBorderRect.InsetByCopy(i, i), kOutline);
 		return;
 	}
 
 	const bool focus = IsFocus(fTopTab);
-	const bool small = fBorderWidth == kSmallRings;
+	const bool small = fBorderWidth == kSmallRings * u;
 	const rgb_color* left = small
 		? (focus ? kSmallLeftRings : kSmallInactiveRings)
 		: (focus ? kLeftRings : kInactiveLeftRings);
@@ -366,33 +385,36 @@ PlatinumDecorator::_DrawFrame(BRect rect)
 		: (focus ? kBottomRings : kInactiveRightRings);
 
 	// the frame, without the shadow on its right and bottom
-	const BRect r(fBorderRect.left, fBorderRect.top, fBorderRect.right - 1,
-		fBorderRect.bottom - 1);
+	const BRect r(fBorderRect.left, fBorderRect.top, fBorderRect.right - u,
+		fBorderRect.bottom - u);
 	const float top = _HasFullTitleBar() ? fFrame.top : r.top;
+	const int32 rings = fBorderWidth / (int32)u;
 
-	for (int32 i = 0; i < fBorderWidth; i++) {
-		const float bottomY = r.bottom - i;
-		const float rowTop = _HasFullTitleBar() ? top : top + i;
+	for (int32 i = 0; i < rings; i++) {
+		const float o = i * u;
+		const float bottomY = r.bottom - o;
+		const float rowTop = _HasFullTitleBar() ? top : top + o;
 		if (!_HasFullTitleBar()) {
-			fDrawingEngine->StrokeLine(BPoint(r.left + i, r.top + i),
-				BPoint(r.right - i, r.top + i), left[i]);
+			fDrawingEngine->FillRect(BRect(r.left + o, r.top + o, r.right - o,
+				r.top + o + u - 1), left[i]);
 		}
-		fDrawingEngine->StrokeLine(BPoint(r.left + i, rowTop),
-			BPoint(r.left + i, bottomY), left[i]);
-		fDrawingEngine->StrokeLine(BPoint(r.right - i, rowTop),
-			BPoint(r.right - i, bottomY), right[i]);
-		fDrawingEngine->StrokeLine(BPoint(r.left + i, bottomY),
-			BPoint(r.right - i, bottomY), bottom[i]);
+		fDrawingEngine->FillRect(BRect(r.left + o, rowTop, r.left + o + u - 1,
+			bottomY), left[i]);
+		fDrawingEngine->FillRect(BRect(r.right - o - u + 1, rowTop,
+			r.right - o, bottomY), right[i]);
+		fDrawingEngine->FillRect(BRect(r.left + o, bottomY - u + 1,
+			r.right - o, bottomY), bottom[i]);
 	}
 
 	// the shadow, stepped in at each end
 	const rgb_color shadow = focus ? kShadow : kInactiveShadow;
 	const float shadowTop = _HasFullTitleBar()
-		? std::max(fTitleBarRect.top + 1, rect.top) : r.top + 1;
-	fDrawingEngine->StrokeLine(BPoint(fBorderRect.right, shadowTop),
-		BPoint(fBorderRect.right, fBorderRect.bottom), shadow);
-	fDrawingEngine->StrokeLine(BPoint(fBorderRect.left + 1, fBorderRect.bottom),
-		BPoint(fBorderRect.right, fBorderRect.bottom), shadow);
+		? std::max(fTitleBarRect.top + u, rect.top) : r.top + u;
+	fDrawingEngine->FillRect(BRect(fBorderRect.right - u + 1, shadowTop,
+		fBorderRect.right, fBorderRect.bottom), shadow);
+	fDrawingEngine->FillRect(BRect(fBorderRect.left + u,
+		fBorderRect.bottom - u + 1, fBorderRect.right, fBorderRect.bottom),
+		shadow);
 
 	if (_HasResizeCorner())
 		_DrawResizeCorner();
@@ -428,25 +450,29 @@ PlatinumDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	const rgb_color outline = focus ? kOutline : kInactiveOutline;
 	const rgb_color light = focus ? kLight : kInactiveFace;
 
+	// each of the bar's lines a block u pixels wide
+	const float u = ui_unit();
 	// the bar's end, without the shadow beside it
 	const float barRight = fBeOSTabs ? fTitleBarRect.right : fBorderRect.right;
-	const float rightEdge = barRight - 1;
+	const float rightEdge = barRight - u;
 
 	fDrawingEngine->FillRect(t, face);
 
 	// the top; the rows at the bottom belong to the recess round the content
-	fDrawingEngine->StrokeLine(t.LeftTop(), t.RightTop(), outline);
-	fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1),
-		BPoint(t.right, t.top + 1), light);
+	fDrawingEngine->FillRect(BRect(t.left, t.top, t.right, t.top + u - 1),
+		outline);
+	fDrawingEngine->FillRect(BRect(t.left, t.top + u, t.right,
+		t.top + 2 * u - 1), light);
 
 	if (t.left == fTitleBarRect.left) {
-		fDrawingEngine->StrokeLine(BPoint(t.left, t.top), t.LeftBottom(), outline);
-		fDrawingEngine->StrokeLine(BPoint(t.left + 1, t.top + 1),
-			BPoint(t.left + 1, t.bottom), light);
+		fDrawingEngine->FillRect(BRect(t.left, t.top, t.left + u - 1,
+			t.bottom), outline);
+		fDrawingEngine->FillRect(BRect(t.left + u, t.top + u,
+			t.left + 2 * u - 1, t.bottom), light);
 	} else {
 		// between two tabs of a stack
-		fDrawingEngine->StrokeLine(BPoint(t.left, t.top + 1),
-			BPoint(t.left, t.bottom), outline);
+		fDrawingEngine->FillRect(BRect(t.left, t.top + u, t.left + u - 1,
+			t.bottom), outline);
 	}
 
 	const rgb_color* right = small
@@ -455,55 +481,60 @@ PlatinumDecorator::_DrawTab(Decorator::Tab* tab, BRect invalid)
 	if (t.right >= rightEdge) {
 		// the frame's rings, and the shadow beyond them
 		for (int32 i = 0; i < 3; i++) {
-			fDrawingEngine->StrokeLine(BPoint(rightEdge - i, t.top + i),
-				BPoint(rightEdge - i, t.bottom), right[i]);
+			fDrawingEngine->FillRect(BRect(rightEdge - (i + 1) * u + 1,
+				t.top + i * u, rightEdge - i * u, t.bottom), right[i]);
 		}
-		fDrawingEngine->StrokeLine(BPoint(barRight, t.top + 1),
-			BPoint(barRight, t.bottom), focus ? kShadow : kInactiveShadow);
+		fDrawingEngine->FillRect(BRect(barRight - u + 1, t.top + u, barRight,
+			t.bottom), focus ? kShadow : kInactiveShadow);
 	}
 
 	if (fBeOSTabs) {
 		// the frame below has its own recess
 	} else if (!small) {
 		// the recess runs along the bottom, inside the frame's face
-		const float left = fFrame.left - 3;
-		const float end = fFrame.right + 3;
+		const float left = fFrame.left - 3 * u;
+		const float end = fFrame.right + 3 * u;
+		// its three rows, from the top
+		const float row0 = t.bottom - 3 * u + 1;
+		const float row1 = row0 + u;
+		const float row2 = row1 + u;
 		if (focus) {
-			fDrawingEngine->StrokeLine(BPoint(left, t.bottom - 2),
-				BPoint(end, t.bottom - 2), kDim);
-			fDrawingEngine->StrokeLine(BPoint(left + 1, t.bottom - 1),
-				BPoint(end - 1, t.bottom - 1), kOutline);
-			fDrawingEngine->StrokeLine(BPoint(left + 2, t.bottom),
-				BPoint(end - 2, t.bottom), kLight);
+			fDrawingEngine->FillRect(BRect(left, row0, end, row0 + u - 1),
+				kDim);
+			fDrawingEngine->FillRect(BRect(left + u, row1, end - u,
+				row1 + u - 1), kOutline);
+			fDrawingEngine->FillRect(BRect(left + 2 * u, row2, end - 2 * u,
+				row2 + u - 1), kLight);
 		} else {
-			fDrawingEngine->StrokeLine(BPoint(left + 1, t.bottom - 1),
-				BPoint(end - 1, t.bottom - 1), kInactiveOutline);
-			fDrawingEngine->StrokeLine(BPoint(left + 1, t.bottom),
-				BPoint(left + 1, t.bottom), kInactiveOutline);
-			fDrawingEngine->StrokeLine(BPoint(end - 1, t.bottom),
-				BPoint(end - 1, t.bottom), kInactiveOutline);
+			fDrawingEngine->FillRect(BRect(left + u, row1, end - u,
+				row1 + u - 1), kInactiveOutline);
+			fDrawingEngine->FillRect(BRect(left + u, row2, left + 2 * u - 1,
+				row2 + u - 1), kInactiveOutline);
+			fDrawingEngine->FillRect(BRect(end - 2 * u + 1, row2, end - u,
+				row2 + u - 1), kInactiveOutline);
 		}
 	} else {
-		fDrawingEngine->StrokeLine(BPoint(fFrame.left - 1, t.bottom),
-			BPoint(fFrame.right + 1, t.bottom), outline);
+		fDrawingEngine->FillRect(BRect(fFrame.left - u, t.bottom - u + 1,
+			fFrame.right + u, t.bottom), outline);
 	}
 
 	if (focus) {
 		// stripes between the buttons, with a gap for the title
-		float left = t.left + (small ? 4 : 8);
+		const float gap = _S(kTitleGap);
+		float left = t.left + _S(small ? 4 : 8);
 		if (tab->closeRect.IsValid())
-			left = tab->closeRect.right + kTitleGap;
-		float right = t.right - (small ? 4 : 8);
+			left = tab->closeRect.right + gap;
+		float right = t.right - _S(small ? 4 : 8);
 		if (tab->minimizeRect.IsValid())
-			right = tab->minimizeRect.left - kTitleGap;
+			right = tab->minimizeRect.left - gap;
 		else if (tab->zoomRect.IsValid())
-			right = tab->zoomRect.left - kTitleGap;
+			right = tab->zoomRect.left - gap;
 
 		const float width = fDrawingEngine->StringWidth(tab->truncatedTitle,
 			tab->truncatedTitleLength, fDrawState.Font());
 		const float middle = floorf((left + right) / 2);
-		_DrawStripes(left, middle - ceilf(width / 2) - kTitleGap, t);
-		_DrawStripes(middle + ceilf(width / 2) + kTitleGap, right, t);
+		_DrawStripes(left, middle - ceilf(width / 2) - gap, t);
+		_DrawStripes(middle + ceilf(width / 2) + gap, right, t);
 	}
 
 #ifdef PLATINUM_ROUNDED_CORNERS
@@ -520,14 +551,15 @@ PlatinumDecorator::_DrawStripes(float left, float right, const BRect& tabRect)
 	if (right <= left)
 		return;
 
-	// centred in the rows above the recess
+	// centred in the rows above the recess, each u pixels high
+	const float u = ui_unit();
 	const int32 skip = _IsSmall() ? 3 : 0;
 	const int32 rows = kStripeRows - 2 * skip;
 	const float space = _TitleSpace(tabRect.Height() + 1);
-	const float top = tabRect.top + floorf((space - rows) / 2);
+	const float top = tabRect.top + floorf((space - rows * u) / 2);
 	for (int32 row = 0; row < rows; row++) {
-		const float y = top + row;
-		fDrawingEngine->StrokeLine(BPoint(left, y), BPoint(right, y),
+		const float y = top + row * u;
+		fDrawingEngine->FillRect(BRect(left, y, right, y + u - 1),
 			grey(kStripes[row + skip]));
 	}
 }
@@ -547,16 +579,17 @@ PlatinumDecorator::_DrawTitle(Decorator::Tab* tab, BRect rect)
 	fDrawState.Font().GetHeight(fontHeight);
 
 	// in the middle of what's between the buttons, and above the recess
+	const float gap = _S(kTitleGap);
 	float left = t.left;
 	if (tab->closeRect.IsValid())
-		left = tab->closeRect.right + kTitleGap;
+		left = tab->closeRect.right + gap;
 	else
-		left += _IsSmall() ? 4 : 8;
-	float right = t.right - (_IsSmall() ? 4 : 8);
+		left += _S(_IsSmall() ? 4 : 8);
+	float right = t.right - _S(_IsSmall() ? 4 : 8);
 	if (tab->minimizeRect.IsValid())
-		right = tab->minimizeRect.left - kTitleGap;
+		right = tab->minimizeRect.left - gap;
 	else if (tab->zoomRect.IsValid())
-		right = tab->zoomRect.left - kTitleGap;
+		right = tab->zoomRect.left - gap;
 
 	const float width = fDrawingEngine->StringWidth(tab->truncatedTitle,
 		tab->truncatedTitleLength, fDrawState.Font());
@@ -823,21 +856,23 @@ PlatinumDecorator::_GetFootprint(BRegion* region)
 
 	// the shadow is stepped in at the two corners it starts from, and a
 	// BeOS-style tab has one of its own
+	// (a block u pixels square)
+	const float u = ui_unit() - 1;
 	if (_HasFullTitleBar()) {
-		region->Exclude(BRect(fBorderRect.right, fTitleBarRect.top,
-			fBorderRect.right, fTitleBarRect.top));
+		region->Exclude(BRect(fBorderRect.right - u, fTitleBarRect.top,
+			fBorderRect.right, fTitleBarRect.top + u));
 	} else {
 		if (_TopRightIsRound()) {
-			region->Exclude(BRect(fBorderRect.right, fBorderRect.top,
-				fBorderRect.right, fBorderRect.top));
+			region->Exclude(BRect(fBorderRect.right - u, fBorderRect.top,
+				fBorderRect.right, fBorderRect.top + u));
 		}
 		if (fTitleBarRect.IsValid()) {
-			region->Exclude(BRect(fTitleBarRect.right, fTitleBarRect.top,
-				fTitleBarRect.right, fTitleBarRect.top));
+			region->Exclude(BRect(fTitleBarRect.right - u, fTitleBarRect.top,
+				fTitleBarRect.right, fTitleBarRect.top + u));
 		}
 	}
-	region->Exclude(BRect(fBorderRect.left, fBorderRect.bottom, fBorderRect.left,
-		fBorderRect.bottom));
+	region->Exclude(BRect(fBorderRect.left, fBorderRect.bottom - u,
+		fBorderRect.left + u, fBorderRect.bottom));
 }
 
 
@@ -879,9 +914,10 @@ float
 PlatinumDecorator::_TitleSpace(float height) const
 {
 	// a BeOS-style tab has two rows over the frame; a full bar has the recess
+	const float u = ui_unit();
 	if (fBeOSTabs)
-		return height - 2;
-	return height - (_IsSmall() ? 1 : 3);
+		return height - 2 * u;
+	return height - (_IsSmall() ? 1 : 3) * u;
 }
 
 
@@ -889,10 +925,12 @@ PlatinumDecorator::_TitleSpace(float height) const
 float
 PlatinumDecorator::_TabWidth(const Decorator::Tab* tab) const
 {
-	const float size = _IsSmall() ? kSmallButton : kLargeButton;
-	const float edge = _IsSmall() ? 4 : 8;
+	const float u = ui_unit();
+	const float size = (_IsSmall() ? kSmallButton : kLargeButton) * u;
+	const float edge = _S(_IsSmall() ? 4 : 8);
 
-	float width = 2 * edge + 1 + 2 * kTitleGap + 2 * (kTabStripes + kTitleGap);
+	float width = 2 * edge + u + 2 * _S(kTitleGap)
+		+ 2 * (_S(kTabStripes) + _S(kTitleGap));
 	if ((tab->flags & B_NOT_CLOSABLE) == 0)
 		width += size;
 	if ((tab->flags & B_NOT_ZOOMABLE) == 0)
@@ -919,6 +957,14 @@ PlatinumDecorator::_Scale() const
 		return uiScale;
 
 	return std::max(fDrawState.Font().Size() / 12.0f, 1.0f);
+}
+
+
+//!	\a value, in pixels at 100%, at the scale.
+float
+PlatinumDecorator::_S(float value) const
+{
+	return roundf(value * _Scale());
 }
 
 
@@ -958,7 +1004,8 @@ PlatinumDecorator::_LayoutTabs()
 	float left = fBorderRect.left;
 	float width = fBorderRect.Width() + 1;
 	const float height = _TitleHeight();
-	const float bottom = fBeOSTabs ? fBorderRect.top + 1 : fFrame.top - 1;
+	const float u = ui_unit();
+	const float bottom = fBeOSTabs ? fBorderRect.top + u : fFrame.top - 1;
 	const float top = bottom - height + 1;
 	if (fBeOSTabs && count == 1) {
 		Decorator::Tab* tab = fTabList.ItemAt(0);
@@ -966,8 +1013,10 @@ PlatinumDecorator::_LayoutTabs()
 		left += std::min(tab->tabLocation, width - tabWidth);
 		width = tabWidth;
 	}
-	const float size = _IsSmall() ? kSmallButton : kLargeButton;
-	const float edge = _IsSmall() ? 4 : 8;
+	const float size = (_IsSmall() ? kSmallButton : kLargeButton) * u;
+	const float edge = _S(_IsSmall() ? 4 : 8);
+	const float titleGap = _S(kTitleGap);
+	const float buttonGap = _S(kButtonGap);
 	const float buttonTop = top + floorf((_TitleSpace(height) - size) / 2);
 	const float minTitle = roundf(32 * scale);
 
@@ -982,25 +1031,25 @@ PlatinumDecorator::_LayoutTabs()
 		if ((tab->flags & B_NOT_CLOSABLE) == 0) {
 			tab->closeRect.Set(tabLeft + edge, buttonTop, tabLeft + edge + size - 1,
 				buttonTop + size - 1);
-			titleLeft = tab->closeRect.right + kTitleGap;
+			titleLeft = tab->closeRect.right + titleGap;
 		} else
 			tab->closeRect.Set(0, 0, -1, -1);
 
-		float right = tabRight - edge - 1;
+		float right = tabRight - edge - u;
 		if ((tab->flags & B_NOT_ZOOMABLE) == 0) {
 			tab->zoomRect.Set(right - size + 1, buttonTop, right,
 				buttonTop + size - 1);
-			right -= size + kButtonGap;
+			right -= size + buttonGap;
 		} else
 			tab->zoomRect.Set(0, 0, -1, -1);
 		if ((tab->flags & B_NOT_MINIMIZABLE) == 0 && !fBeOSTabs) {
 			tab->minimizeRect.Set(right - size + 1, buttonTop, right,
 				buttonTop + size - 1);
-			right -= size + kButtonGap;
+			right -= size + buttonGap;
 		} else
 			tab->minimizeRect.Set(0, 0, -1, -1);
 
-		const float room = right - kTitleGap - titleLeft;
+		const float room = right - titleGap - titleLeft;
 		const float taken = (tabRight - tabLeft + 1) - room;
 
 		tab->tabOffset = (uint32)(tabLeft - fBorderRect.left);
@@ -1035,21 +1084,28 @@ PlatinumDecorator::_DrawResizeCorner()
 		fFrame.right, fFrame.bottom);
 	fDrawingEngine->FillRect(corner, kCornerFace);
 
+	// its lines a pixel wide at 100%
+	const float u = ui_unit();
 	const bool focus = IsFocus(fTopTab);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.RightTop(),
-		focus ? kOutline : kInactiveOutline);
-	fDrawingEngine->StrokeLine(corner.LeftTop(), corner.LeftBottom(),
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top, corner.right,
+		corner.top + u - 1), focus ? kOutline : kInactiveOutline);
+	fDrawingEngine->FillRect(BRect(corner.left, corner.top,
+		corner.left + u - 1, corner.bottom),
 		focus ? kOutline : kInactiveOutline);
 
 	if (!focus)
 		return;
 
+	// the dots reach 13 pixels in from the corner's right and bottom at 100%;
+	// each is a block that many fit in the corner
+	const float p = std::max(1.0f, std::min(u, floorf(length / 13)));
 	for (int32 row = 0; row < 4; row++) {
 		for (int32 column = 0; column <= row; column++) {
-			const float x = corner.right - 2 - column * 3;
-			const float y = corner.bottom - 2 - (3 - row) * 3;
-			fDrawingEngine->FillRect(BRect(x, y, x, y), kDim);
-			fDrawingEngine->FillRect(BRect(x - 1, y - 1, x - 1, y - 1), kLight);
+			const float x = corner.right - (2 + column * 3) * p - p + 1;
+			const float y = corner.bottom - (2 + (3 - row) * 3) * p - p + 1;
+			fDrawingEngine->FillRect(BRect(x, y, x + p - 1, y + p - 1), kDim);
+			fDrawingEngine->FillRect(BRect(x - p, y - p, x - 1, y - 1),
+				kLight);
 		}
 	}
 }
@@ -1071,9 +1127,11 @@ PlatinumDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 	const int32 size = _IsSmall() ? kSmallButton : kLargeButton;
 	const uint32* pixels = _IsSmall() ? small : large;
 	const rgb_color under = kFace;
+	// each of the picture's pixels a block unit pixels square
+	const float unit = ui_unit();
 
 	for (int32 y = 0; y < size; y++) {
-		const float rowY = rect.top + y;
+		const float rowY = rect.top + y * unit;
 
 		int32 start = 0;
 		rgb_color runColor = under;
@@ -1092,8 +1150,8 @@ PlatinumDecorator::_DrawButton(Decorator::Tab* tab, bool direct, BRect rect,
 			if (x == 0)
 				runColor = color;
 			if (x == size || color != runColor) {
-				fDrawingEngine->FillRect(BRect(rect.left + start, rowY,
-					rect.left + x - 1, rowY), runColor);
+				fDrawingEngine->FillRect(BRect(rect.left + start * unit, rowY,
+					rect.left + x * unit - 1, rowY + unit - 1), runColor);
 				start = x;
 				runColor = color;
 			}
@@ -1120,8 +1178,9 @@ void
 PlatinumDecorator::GetRoundedShape(std::vector<ShapeRect>& shape) const
 {
 	GetShape(shape);
-	RoundedDecorator::RoundShape(shape, fTopTab->look, kFrameCornerRadius,
-		kTabCornerRadius);
+	const int32 unit = (int32)ui_unit();
+	RoundedDecorator::RoundShape(shape, fTopTab->look,
+		kFrameCornerRadius * unit, kTabCornerRadius * unit);
 }
 
 

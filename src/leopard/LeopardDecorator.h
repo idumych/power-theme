@@ -131,6 +131,7 @@ private:
 			float				_ButtonSize() const;
 			float				_ButtonEdge() const;
 			float				_ButtonGap() const;
+			float				_S(float value) const;
 			BRect				_ButtonSlot(const Decorator::Tab* tab,
 									int32 slot) const;
 			void				_LayoutTabs();

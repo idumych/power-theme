@@ -272,20 +272,26 @@ draw_scroll_box(BView* view, const BRect& rect, const rgb_color& face,
 	bool disabled, bool pressed, orientation orientation)
 {
 	const bool vertical = orientation == B_VERTICAL;
+	// its lines a pixel wide at 100%
+	const float u = client_ui_unit();
 
 	view->SetHighColor(shift(face, disabled ? -60 : -116));
-	view->StrokeRect(rect);
-	BRect inside(rect.InsetByCopy(1, 1));
+	for (float i = 0; i < u; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
+	BRect inside(rect.InsetByCopy(u, u));
 	if (!inside.IsValid())
 		return;
 
 	fill_gradient(view, inside, 0, shift(face, pressed ? 4 : -20),
 		shift(face, pressed ? -20 : 4), !vertical);
 	view->SetHighColor(shift(face, pressed ? -30 : 12));
-	if (vertical)
-		view->StrokeLine(inside.LeftTop(), inside.LeftBottom());
-	else
-		view->StrokeLine(inside.LeftTop(), inside.RightTop());
+	if (vertical) {
+		view->FillRect(BRect(inside.left, inside.top, inside.left + u - 1,
+			inside.bottom));
+	} else {
+		view->FillRect(BRect(inside.left, inside.top, inside.right,
+			inside.top + u - 1));
+	}
 }
 
 
@@ -790,13 +796,18 @@ SmokeControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	const rgb_color dark = shift(base, 29);
 	const rgb_color light = shift(base, 61);
 
+	// as wide as the border BScrollBar leaves: the scale, rounded down
+	const int32 width = (int32)floorf(std::max(1.0f, client_ui_scale())
+		+ 0.001f);
 	view->PushState();
-	view->BeginLineArray(4);
-	view->AddLine(rect.LeftTop(), rect.RightTop(), dark);
-	view->AddLine(BPoint(rect.left, rect.top + 1), rect.LeftBottom(), dark);
-	view->AddLine(BPoint(rect.right, rect.top + 1), rect.RightBottom(), light);
-	view->AddLine(BPoint(rect.left + 1, rect.bottom), rect.RightBottom(),
-		light);
+	view->BeginLineArray(4 * width);
+	for (int32 i = 0; i < width; i++) {
+		const BRect r = rect.InsetByCopy(i, i);
+		view->AddLine(r.LeftTop(), r.RightTop(), dark);
+		view->AddLine(BPoint(r.left, r.top + 1), r.LeftBottom(), dark);
+		view->AddLine(BPoint(r.right, r.top + 1), r.RightBottom(), light);
+		view->AddLine(BPoint(r.left + 1, r.bottom), r.RightBottom(), light);
+	}
 	view->EndLineArray();
 	view->PopState();
 }
@@ -820,8 +831,8 @@ SmokeControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	draw_scroll_box(view, rect, base, (flags & B_DISABLED) != 0, down,
 		orientation);
 
-	const float size = std::min(rect.Width(), rect.Height()) + 1;
-	const float pixel = std::max(1.0f, floorf(size / 14));
+	// each of the arrows' pixels a block of whole pixels at the scale
+	const float pixel = client_ui_unit();
 	const bool horizontal = direction == B_LEFT_ARROW
 		|| direction == B_RIGHT_ARROW;
 	const float width = (horizontal ? 6 : 5) * pixel;
@@ -934,37 +945,54 @@ SmokeControlLook::DrawScrollViewFrame(BView* view, BRect& rect,
 
 	view->PushState();
 	if (borderStyle != B_NO_BORDER) {
+		// each line as wide as BScrollView leaves for it: the k-th pixel of
+		// the 100% frame ends where it ends scaled, rounded down
+		const float scale = std::max(1.0f, client_ui_scale());
+		const float first = floorf(scale + 0.001f);
+		const float second = floorf(2 * scale + 0.001f) - first;
+
 		const rgb_color outline = shift(base, -58);
-		view->BeginLineArray(4);
-		if ((borders & B_TOP_BORDER) != 0)
-			view->AddLine(rect.LeftTop(), rect.RightTop(), outline);
-		if ((borders & B_LEFT_BORDER) != 0)
-			view->AddLine(rect.LeftTop(), rect.LeftBottom(), outline);
-		if ((borders & B_RIGHT_BORDER) != 0)
-			view->AddLine(rect.RightTop(), rect.RightBottom(), outline);
-		if ((borders & B_BOTTOM_BORDER) != 0)
-			view->AddLine(rect.LeftBottom(), rect.RightBottom(), outline);
-		view->EndLineArray();
-		inset_by_borders(rect, 1, borders);
+		view->SetHighColor(outline);
+		if ((borders & B_TOP_BORDER) != 0) {
+			view->FillRect(BRect(rect.left, rect.top, rect.right,
+				rect.top + first - 1));
+		}
+		if ((borders & B_LEFT_BORDER) != 0) {
+			view->FillRect(BRect(rect.left, rect.top, rect.left + first - 1,
+				rect.bottom));
+		}
+		if ((borders & B_RIGHT_BORDER) != 0) {
+			view->FillRect(BRect(rect.right - first + 1, rect.top, rect.right,
+				rect.bottom));
+		}
+		if ((borders & B_BOTTOM_BORDER) != 0) {
+			view->FillRect(BRect(rect.left, rect.bottom - first + 1,
+				rect.right, rect.bottom));
+		}
+		inset_by_borders(rect, first, borders);
 
 		if (borderStyle == B_FANCY_BORDER) {
 			const rgb_color shade = shift(base, 21);
 			const rgb_color light = shift(base, 69);
-			view->BeginLineArray(4);
-			if ((borders & B_TOP_BORDER) != 0)
-				view->AddLine(rect.LeftTop(), rect.RightTop(), shade);
-			if ((borders & B_LEFT_BORDER) != 0)
-				view->AddLine(rect.LeftTop(), rect.LeftBottom(), shade);
+			view->SetHighColor(shade);
+			if ((borders & B_TOP_BORDER) != 0) {
+				view->FillRect(BRect(rect.left, rect.top, rect.right,
+					rect.top + second - 1));
+			}
+			if ((borders & B_LEFT_BORDER) != 0) {
+				view->FillRect(BRect(rect.left, rect.top,
+					rect.left + second - 1, rect.bottom));
+			}
+			view->SetHighColor(light);
 			if ((borders & B_RIGHT_BORDER) != 0) {
-				view->AddLine(BPoint(rect.right, rect.top + 1),
-					rect.RightBottom(), light);
+				view->FillRect(BRect(rect.right - second + 1,
+					rect.top + second, rect.right, rect.bottom));
 			}
 			if ((borders & B_BOTTOM_BORDER) != 0) {
-				view->AddLine(BPoint(rect.left + 1, rect.bottom),
-					rect.RightBottom(), light);
+				view->FillRect(BRect(rect.left + second,
+					rect.bottom - second + 1, rect.right, rect.bottom));
 			}
-			view->EndLineArray();
-			inset_by_borders(rect, 1, borders);
+			inset_by_borders(rect, second, borders);
 		}
 	}
 
@@ -1474,18 +1502,20 @@ SmokeControlLook::_DrawButtonBackground(BView* view, BRect& rect,
 	inset_by_borders(rect, 1, borders);
 
 	if (popUp) {
+		// the arrow: 5 x 3 pixels at 100%, each a block u pixels square
+		const float u = client_ui_unit();
 		const float width = ComposeSpacing(B_USE_ITEM_SPACING);
-		BRect arrow(rect.right - width + 1, rect.top, rect.right - 1,
+		BRect arrow(rect.right - width + 1, rect.top, rect.right - u,
 			rect.bottom);
 		if (pressed)
-			arrow.OffsetBy(1, 1);
-		const float middle = floorf((arrow.left + arrow.right) / 2);
-		const float top = floorf((arrow.top + arrow.bottom) / 2) - 1;
+			arrow.OffsetBy(u, u);
+		const float middle = floorf((arrow.left + arrow.right + 1 - u) / 2);
+		const float top = floorf((arrow.top + arrow.bottom + 1 - u) / 2) - u;
 		view->SetHighColor((flags & B_DISABLED) != 0
 			? shift(panel_color(), -40) : ui_color(B_CONTROL_TEXT_COLOR));
 		for (int32 i = 0; i < 3; i++) {
-			view->FillRect(BRect(middle - 2 + i, top + i, middle + 2 - i,
-				top + i));
+			view->FillRect(BRect(middle + (i - 2) * u, top + i * u,
+				middle + (3 - i) * u - 1, top + (i + 1) * u - 1));
 		}
 		rect.right -= width;
 	}

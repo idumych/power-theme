@@ -607,11 +607,12 @@ LeopardControlLook::DrawButtonWithPopUpBackground(BView* view, BRect& rect,
 	DrawButtonBackground(view, rect, updateRect, base, flags, borders,
 		orientation);
 
+	const float unit = client_ui_unit();
 	view->PushState();
 	view->ClipToRect(area);
-	draw_triangle(view, BRect(area.right - 12, area.top, area.right - 2,
-		area.bottom), B_DOWN_ARROW, (flags & B_DISABLED) != 0
-			? grey(0xa8) : kBlack, 2.5f);
+	draw_triangle(view, BRect(area.right - 12 * unit, area.top,
+		area.right - 2 * unit, area.bottom), B_DOWN_ARROW,
+		(flags & B_DISABLED) != 0 ? grey(0xa8) : kBlack, 2.5f * unit);
 	view->PopState();
 }
 
@@ -851,7 +852,9 @@ LeopardControlLook::DrawStatusBar(BView* view, BRect& rect,
 
 	view->PushState();
 
-	const float radius = std::min(4.0f, floorf(rect.Height() / 2));
+	// its outline a pixel wide at 100%, the stripes 7 wide every 16
+	const float unit = client_ui_unit();
+	const float radius = std::min(4.0f * unit, floorf(rect.Height() / 2));
 	Gel track = kWhiteGel;
 	track.outlineTop = grey(0x8c);
 	track.outlineBottom = grey(0xa4);
@@ -860,8 +863,8 @@ LeopardControlLook::DrawStatusBar(BView* view, BRect& rect,
 	track.middleDark = grey(0xf6);
 	track.bottom = grey(0xff);
 	BRect shape(rect);
-	shape.bottom--;
-	draw_gel(view, shape, radius, track);
+	shape.bottom -= unit;
+	draw_gel(view, shape, radius, track, B_HORIZONTAL, true, unit);
 
 	if (progressPosition > rect.left + 1) {
 		BRect bar(shape);
@@ -880,16 +883,17 @@ LeopardControlLook::DrawStatusBar(BView* view, BRect& rect,
 				gel.outlineTop = mix(barColor, kBlack, 0.55f);
 				gel.outlineBottom = mix(barColor, kBlack, 0.4f);
 			}
-			draw_gel(view, shape, radius, gel, B_HORIZONTAL, false);
+			draw_gel(view, shape, radius, gel, B_HORIZONTAL, false, unit);
 
 			// the stripes, leaning to the right
 			begin_alpha(view);
 			view->SetHighColor(with_alpha(kWhite, 56));
 			const float height = bar.Height();
-			for (float x = bar.left - height; x < bar.right; x += 16) {
+			for (float x = bar.left - height; x < bar.right; x += 16 * unit) {
 				BPoint points[4] = {
-					BPoint(x, bar.bottom), BPoint(x + 7, bar.bottom),
-					BPoint(x + 7 + height, bar.top), BPoint(x + height, bar.top)
+					BPoint(x, bar.bottom), BPoint(x + 7 * unit, bar.bottom),
+					BPoint(x + 7 * unit + height, bar.top),
+					BPoint(x + height, bar.top)
 				};
 				view->FillPolygon(points, 4);
 			}
@@ -994,7 +998,11 @@ LeopardControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 	view->PushState();
 	view->ClipToRect(rect);
 	view->SetHighColor(kScrollBorder);
-	view->StrokeRect(rect);
+	// as wide as the border BScrollBar leaves: the scale, rounded down
+	const int32 width = (int32)floorf(std::max(1.0f, client_ui_scale())
+		+ 0.001f);
+	for (int32 i = 0; i < width; i++)
+		view->StrokeRect(rect.InsetByCopy(i, i));
 	view->PopState();
 }
 
@@ -1028,23 +1036,31 @@ LeopardControlLook::DrawScrollBarButton(BView* view, BRect rect,
 	}
 	view->FillRect(rect, gradient);
 
+	// the line and the arrow's size a pixel and three at 100%
+	const float unit = client_ui_unit();
+	const float line = unit - 1;
 	view->SetHighColor(grey(0x9e));
 	switch (direction) {
 		case B_UP_ARROW:
-			view->FillRect(BRect(rect.left, rect.bottom, rect.right, rect.bottom));
+			view->FillRect(BRect(rect.left, rect.bottom - line, rect.right,
+				rect.bottom));
 			break;
 		case B_DOWN_ARROW:
-			view->FillRect(BRect(rect.left, rect.top, rect.right, rect.top));
+			view->FillRect(BRect(rect.left, rect.top, rect.right,
+				rect.top + line));
 			break;
 		case B_LEFT_ARROW:
-			view->FillRect(BRect(rect.right, rect.top, rect.right, rect.bottom));
+			view->FillRect(BRect(rect.right - line, rect.top, rect.right,
+				rect.bottom));
 			break;
 		case B_RIGHT_ARROW:
-			view->FillRect(BRect(rect.left, rect.top, rect.left, rect.bottom));
+			view->FillRect(BRect(rect.left, rect.top, rect.left + line,
+				rect.bottom));
 			break;
 	}
 
-	draw_triangle(view, rect, direction, disabled ? grey(0xa8) : kArrow, 3);
+	draw_triangle(view, rect, direction, disabled ? grey(0xa8) : kArrow,
+		3 * unit);
 
 	view->PopState();
 }
@@ -1108,17 +1124,19 @@ LeopardControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 
 	if (!disabled) {
 		BRect thumb(rect);
+		const float inset = client_ui_unit();
 		if (orientation == B_VERTICAL)
-			thumb.InsetBy(1, 0);
+			thumb.InsetBy(inset, 0);
 		else
-			thumb.InsetBy(0, 1);
+			thumb.InsetBy(0, inset);
 		const float radius = floorf((orientation == B_VERTICAL
 			? thumb.Width() : thumb.Height()) / 2) + 1;
 		Gel gel = accent_gel();
 		if ((flags & B_ACTIVATED) != 0)
 			gel = pressed(gel);
 		draw_gel(view, thumb, radius, gel,
-			orientation == B_VERTICAL ? B_VERTICAL : B_HORIZONTAL, false);
+			orientation == B_VERTICAL ? B_VERTICAL : B_HORIZONTAL, false,
+			inset);
 	}
 
 	view->PopState();
