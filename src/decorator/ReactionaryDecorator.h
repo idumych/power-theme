@@ -143,6 +143,8 @@ private:
 
 			void				_DrawBevel(BRect rect, rgb_color topLeft,
 									rgb_color bottomRight, float width = 1);
+			float				_GlyphPixel(const BRect& rect,
+									const BRect& inside) const;
 			void				_DrawButton(Decorator::Tab* tab, bool direct,
 									BRect rect, bool pressed,
 									const char* const* glyph);

@@ -142,6 +142,35 @@ decorator_unit()
 }
 
 
+/*!	How many pixels wide the line of a button's bevel \a index pixels in
+	from its edge at 100% is: each ends where its 100% pixel ends scaled,
+	rounded down, as Renku's own look draws its frames.
+*/
+static float
+bevel_line_width(int32 index)
+{
+	const float scale = std::max(1.0f, decorator_ui_scale());
+	// a little slack, so that 3 * 1.25 doesn't round down to 3.74999
+	return floorf((index + 1) * scale + 0.001f)
+		- floorf(index * scale + 0.001f);
+}
+
+
+//!	The part of \a glyph that is set, in its pixels.
+static BRect
+glyph_ink(const char* const* glyph, int32 width, int32 height)
+{
+	BRect ink(width, height, -1, -1);
+	for (int32 y = 0; y < height; y++) {
+		for (int32 x = 0; x < width; x++) {
+			if (glyph[y][x] == 'X')
+				ink = ink | BRect(x, y, x, y);
+		}
+	}
+	return ink;
+}
+
+
 static void
 offset_rect(BRect& rect, BPoint offset)
 {
@@ -1077,54 +1106,48 @@ ReactionaryDecorator::_DrawButton(Decorator::Tab* tab, bool direct,
 	const bool copyToFront = fDrawingEngine->CopyToFrontEnabled();
 	fDrawingEngine->SetCopyToFrontEnabled(direct);
 
-	// each line a pixel wide at 100%
+	// The bevel's two lines are a pixel each at 100%: as wide as each
+	// ends where its 100% pixel ends scaled, so that together they are the
+	// 100% bevel scaled (3 pixels at 150% and 175%, 4 at 200%).
 	const float unit = decorator_unit();
+	const float outer = bevel_line_width(0);
+	const float inner = bevel_line_width(1);
 	BRect bevel(rect);
 	if (pressed) {
-		_DrawBevel(bevel, kDarkShadow, kLight, unit);
-		bevel.InsetBy(unit, unit);
-		_DrawBevel(bevel, kShadow, kButtonFace, unit);
+		_DrawBevel(bevel, kDarkShadow, kLight, outer);
+		bevel.InsetBy(outer, outer);
+		_DrawBevel(bevel, kShadow, kButtonFace, inner);
 	} else {
-		_DrawBevel(bevel, kLight, kDarkShadow, unit);
-		bevel.InsetBy(unit, unit);
-		_DrawBevel(bevel, kButtonFace, kShadow, unit);
+		_DrawBevel(bevel, kLight, kDarkShadow, outer);
+		bevel.InsetBy(outer, outer);
+		_DrawBevel(bevel, kButtonFace, kShadow, inner);
 	}
-	bevel.InsetBy(unit, unit);
+	bevel.InsetBy(inner, inner);
 	fDrawingEngine->FillRect(bevel, kButtonFace);
 
-	// The glyph's pixels are blocks of the scale's whole pixels, or as
-	// large as fit in the button, and of no fewer pixels than the glyph's
-	// ink needs inside the bevel.
+	// The same size for every button's glyph, a whole number of pixels for
+	// each of its pixels: the scale's unit, or the largest that fits inside
+	// the bevel. It is centred in the button, and moved in if its ink would
+	// cross the bevel.
 	const float width = rect.Width() + 1;
 	const float height = rect.Height() + 1;
-	float pixel = std::max(1.0f, floorf(std::min(width / kGlyphWidth,
-		height / kGlyphHeight)));
-	BRect ink(kGlyphWidth, kGlyphHeight, -1, -1);
-	for (int32 y = 0; y < kGlyphHeight; y++) {
-		for (int32 x = 0; x < kGlyphWidth; x++) {
-			if (glyph[y][x] == 'X')
-				ink = ink | BRect(x, y, x, y);
-		}
-	}
-	for (float candidate = unit; candidate > pixel; candidate--) {
-		const float left = rect.left
-			+ floorf((width - kGlyphWidth * candidate) / 2);
-		const float top = rect.top
-			+ floorf((height - kGlyphHeight * candidate) / 2);
-		const BRect inked(left + ink.left * candidate,
-			top + ink.top * candidate,
-			left + (ink.right + 1) * candidate - 1 + (pressed ? unit : 0),
-			top + (ink.bottom + 1) * candidate - 1 + (pressed ? unit : 0));
-		if (bevel.Contains(inked)) {
-			pixel = candidate;
-			break;
-		}
-	}
+	const float pixel = _GlyphPixel(rect, bevel);
+	const BRect ink = glyph_ink(glyph, kGlyphWidth, kGlyphHeight);
 	BPoint origin(
 		rect.left + floorf((width - kGlyphWidth * pixel) / 2),
 		rect.top + floorf((height - kGlyphHeight * pixel) / 2));
 	if (pressed)
 		origin += BPoint(unit, unit);
+	if (ink.IsValid()) {
+		const BRect inked(origin.x + ink.left * pixel,
+			origin.y + ink.top * pixel,
+			origin.x + (ink.right + 1) * pixel - 1,
+			origin.y + (ink.bottom + 1) * pixel - 1);
+		origin.x += std::max(0.0f, bevel.left - inked.left)
+			- std::max(0.0f, inked.right - bevel.right);
+		origin.y += std::max(0.0f, bevel.top - inked.top)
+			- std::max(0.0f, inked.bottom - bevel.bottom);
+	}
 
 	for (int32 y = 0; y < kGlyphHeight; y++) {
 		for (int32 x = 0; x < kGlyphWidth; x++) {
@@ -1139,6 +1162,37 @@ ReactionaryDecorator::_DrawButton(Decorator::Tab* tab, bool direct,
 	}
 
 	fDrawingEngine->SetCopyToFrontEnabled(copyToFront);
+}
+
+
+/*!	How many pixels across each of the title bar buttons' glyph pixels are:
+	the scale's whole pixels, or as many as the largest of the glyphs' ink
+	still fits inside the bevel \a inside of a button \a rect; at least as
+	many as fit the whole glyph in the button.
+*/
+float
+ReactionaryDecorator::_GlyphPixel(const BRect& rect, const BRect& inside) const
+{
+	const float width = rect.Width() + 1;
+	const float height = rect.Height() + 1;
+	float pixel = std::max(1.0f, floorf(std::min(width / kGlyphWidth,
+		height / kGlyphHeight)));
+
+	const char* const* glyphs[] = { kCloseGlyph, kMinimizeGlyph, kZoomGlyph };
+	float inkWidth = 0;
+	float inkHeight = 0;
+	for (size_t i = 0; i < sizeof(glyphs) / sizeof(glyphs[0]); i++) {
+		const BRect ink = glyph_ink(glyphs[i], kGlyphWidth, kGlyphHeight);
+		inkWidth = std::max(inkWidth, ink.Width() + 1);
+		inkHeight = std::max(inkHeight, ink.Height() + 1);
+	}
+
+	for (float candidate = decorator_unit(); candidate > pixel; candidate--) {
+		if (inkWidth * candidate <= inside.Width() + 1
+			&& inkHeight * candidate <= inside.Height() + 1)
+			return candidate;
+	}
+	return pixel;
 }
 
 
