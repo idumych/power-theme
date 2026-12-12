@@ -17,6 +17,7 @@
 #include <GradientLinear.h>
 #include <InterfaceDefs.h>
 #include <MenuBar.h>
+#include <ScrollBar.h>
 #include <Window.h>
 
 #include "MenuMargins.h"
@@ -41,22 +42,8 @@ static const rgb_color kHeaderLineDark = { 53, 55, 72, 255 };
 static const float kTabRadius = 4.0f;
 static const float kMenuTextShift = 2.0f;
 
-// a scroll bar's arrow, traced from the mockups, pointing up: its softened edges
-// are the letters, and it is mirrored and turned for the other directions
-static const char* const kArrow[] = {
-	"        -       ",
-	"      +oo+      ",
-	"     +o--++     ",
-	"    +o----++-   ",
-	"   ++------+o-  ",
-	" -++--------+o- ",
-	" o+----------+o ",
-	"-o------------++",
-	" o++++++++++++o ",
-	"  ++++++++++++  ",
-};
-static const int32 kArrowRows = sizeof(kArrow) / sizeof(kArrow[0]);
-static const int32 kArrowColumns = 16;
+// a scroll bar's arrow at 100%: rows of 1, 3, 5 and 7 pixels, pointing
+static const int32 kArrowRows = 4;
 
 
 static rgb_color
@@ -144,20 +131,45 @@ _ScrollBarColor(orientation orientation)
 }
 
 
-/*!	A scroll bar's thumb takes a little over half its width, in the middle. */
+/*!	What of a part of a vertical scroll bar its track and arrows are centred
+	in: all but the soft line along its far side (see _StrokeFarEdge()).
+*/
 static BRect
-_ThumbRect(BRect rect, orientation orientation)
+_ScrollBarInside(BRect rect, orientation orientation)
 {
-	if (orientation == B_VERTICAL) {
-		const float width = ceilf((rect.Width() + 1) * 0.57f);
-		rect.left += floorf((rect.Width() + 1 - width) / 2);
-		rect.right = rect.left + width - 1;
-	} else {
-		const float height = ceilf((rect.Height() + 1) * 0.57f);
-		rect.top += floorf((rect.Height() + 1 - height) / 2);
-		rect.bottom = rect.top + height - 1;
-	}
+	if (orientation == B_VERTICAL)
+		rect.right -= line_width(0);
 	return rect;
+}
+
+
+/*!	A scroll bar's track takes a little over half its width, in the middle,
+	with as much room on either side; worked out at 100% and scaled, so that
+	its pixels are whole blocks of u.
+*/
+static BRect
+_TrackRect(BRect rect, orientation orientation)
+{
+	const float u = client_ui_unit();
+	rect = _ScrollBarInside(rect, orientation);
+	const float across100 = floorf(((orientation == B_VERTICAL
+		? rect.Width() : rect.Height()) + 1) / u);
+	const float margin = u * floorf((across100 - ceilf(across100 * 0.57f)) / 2);
+	if (orientation == B_VERTICAL)
+		rect.InsetBy(margin, 0);
+	else
+		rect.InsetBy(0, margin);
+	return rect;
+}
+
+
+//!	How round a track \a rect is, in pixels at 100%: round at its ends.
+static float
+_TrackRadius(const BRect& rect, orientation orientation)
+{
+	const float u = client_ui_unit();
+	return floorf(((orientation == B_VERTICAL ? rect.Width() : rect.Height())
+		+ 1) / (2 * u));
 }
 
 
@@ -655,114 +667,47 @@ TidyControlLook::DrawScrollBarBorder(BView* view, BRect rect,
 }
 
 
-/*!	An outlined triangle, set pixel by pixel. */
+/*!	A small solid triangle in the middle of \a rect, pointing \a direction,
+	each of its pixels a block u pixels square.
+*/
 void
 TidyControlLook::_DrawArrow(BView* view, BRect rect, int32 direction,
-	const rgb_color& line, const rgb_color& fill)
+	const rgb_color& color)
 {
+	const float u = client_ui_unit();
 	const bool horizontal = direction == B_LEFT_ARROW
 		|| direction == B_RIGHT_ARROW;
-	const float across = (horizontal ? rect.Height() : rect.Width()) + 1;
-	const float along = (horizontal ? rect.Width() : rect.Height()) + 1;
+	const float width = (horizontal ? kArrowRows : 2 * kArrowRows - 1) * u;
+	const float height = (horizontal ? 2 * kArrowRows - 1 : kArrowRows) * u;
+	const float left = floorf((rect.left + rect.right + 1 - width) / 2);
+	const float top = floorf((rect.top + rect.bottom + 1 - height) / 2);
 
-	// the mockups' arrow if there's room; short of it, without its faint tip and
-	// the faint row under its base; each of its pixels a block u pixels square
-	const float u = client_ui_unit();
-	if (across >= kArrowColumns * u && along >= (kArrowRows - 2) * u) {
-		const int32 first = along >= kArrowRows * u ? 0 : 1;
-		const int32 rows = kArrowRows - 2 * first;
-		const float x0 = floorf((rect.left + rect.right + 1
-			- (horizontal ? rows : kArrowColumns) * u) / 2);
-		const float y0 = floorf((rect.top + rect.bottom + 1
-			- (horizontal ? kArrowColumns : rows) * u) / 2);
-		for (int32 row = 0; row < rows; row++) {
-			const char* cells = kArrow[row + first];
-			for (int32 column = 0; column < kArrowColumns; column++) {
-				float x, y;
-				switch (direction) {
-					case B_LEFT_ARROW:
-						x = x0 + row * u;
-						y = y0 + column * u;
-						break;
-					case B_RIGHT_ARROW:
-						x = x0 + (rows - 1 - row) * u;
-						y = y0 + column * u;
-						break;
-					case B_DOWN_ARROW:
-						x = x0 + column * u;
-						y = y0 + (rows - 1 - row) * u;
-						break;
-					case B_UP_ARROW:
-					default:
-						x = x0 + column * u;
-						y = y0 + row * u;
-						break;
-				}
-				switch (cells[column]) {
-					case 'o':
-						view->SetHighColor(line);
-						break;
-					case '+':
-						view->SetHighColor(mix(line, fill, 0.5f));
-						break;
-					case '-':
-						view->SetHighColor(fill);
-						break;
-					default:
-						continue;
-				}
-				view->FillRect(BRect(x, y, x + u - 1, y + u - 1));
-			}
-		}
-		return;
-	}
-
-	int32 length = (int32)roundf(std::min(across, along) * 0.62f);
-	if (length % 2 == 0)
-		length--;
-	length = std::max(length, (int32)5);
-	const int32 depth = std::max((int32)3, (int32)roundf(length * 0.65f));
-
-	const int32 originAcross = (int32)floorf((horizontal
-		? (rect.top + rect.bottom) : (rect.left + rect.right)) / 2) - length / 2;
-	const int32 originAlong = (int32)floorf((horizontal
-		? (rect.left + rect.right) : (rect.top + rect.bottom)) / 2) - depth / 2;
-
-	// how far each column reaches from the base towards the point
-	int32 extent[length];
-	const float middle = (length - 1) / 2.0f;
-	for (int32 k = 0; k < length; k++) {
-		extent[k] = std::max((int32)1, (int32)roundf(depth
-			* (1 - fabsf(k - middle) / (middle + 0.5f))));
-	}
-
-	for (int32 k = 0; k < length; k++) {
-		for (int32 j = 0; j < extent[k]; j++) {
-			const bool edge = j == 0 || j == extent[k] - 1 || k == 0
-				|| k == length - 1 || extent[k - 1] <= j || extent[k + 1] <= j;
-			int32 x, y;
-			const int32 a = originAcross + k;
-			switch (direction) {
-				case B_RIGHT_ARROW:
-					x = originAlong + j;
-					y = a;
-					break;
-				case B_LEFT_ARROW:
-					x = originAlong + depth - 1 - j;
-					y = a;
-					break;
-				case B_UP_ARROW:
-					x = a;
-					y = originAlong + depth - 1 - j;
-					break;
-				case B_DOWN_ARROW:
-				default:
-					x = a;
-					y = originAlong + j;
-					break;
-			}
-			view->SetHighColor(edge ? line : fill);
-			view->FillRect(BRect(x, y, x, y));
+	view->SetHighColor(color);
+	for (int32 row = 0; row < kArrowRows; row++) {
+		// row 0 is the point
+		const float along = row * u;
+		const float half = row * u;
+		const float middle = (kArrowRows - 1) * u;
+		switch (direction) {
+			case B_UP_ARROW:
+				view->FillRect(BRect(left + middle - half, top + along,
+					left + middle + half + u - 1, top + along + u - 1));
+				break;
+			case B_DOWN_ARROW:
+				view->FillRect(BRect(left + middle - half,
+					top + height - along - u, left + middle + half + u - 1,
+					top + height - along - 1));
+				break;
+			case B_LEFT_ARROW:
+				view->FillRect(BRect(left + along, top + middle - half,
+					left + along + u - 1, top + middle + half + u - 1));
+				break;
+			case B_RIGHT_ARROW:
+			default:
+				view->FillRect(BRect(left + width - along - u,
+					top + middle - half, left + width - along - 1,
+					top + middle + half + u - 1));
+				break;
 		}
 	}
 }
@@ -794,16 +739,11 @@ TidyControlLook::DrawScrollBarButton(BView* view, BRect rect,
 
 	_StrokeFarEdge(view, rect, orientation);
 
-	// no bezel, and nothing at all when there's nothing to scroll
+	// no bezel, and nothing at all when there's nothing to scroll: a small
+	// grey arrow, darker when it's held down
 	if ((flags & B_DISABLED) == 0) {
-		// on dark, a solid shape rather than an outlined one
-		const bool dark = is_dark(background);
-		const rgb_color fill = dark
-			? contrast(background, down ? 0.4f : 0.22f)
-			: contrast(background, down ? 0.2f : 0.07f);
-		const rgb_color line = dark ? fill
-			: contrast(background, down ? 0.5f : 0.3f);
-		_DrawArrow(view, rect, direction, line, fill);
+		_DrawArrow(view, _ScrollBarInside(rect, orientation), direction,
+			contrast(background, down ? 0.62f : 0.4f));
 	}
 
 	view->PopState();
@@ -830,29 +770,14 @@ TidyControlLook::DrawScrollBarBackground(BView* view, BRect& rect1,
 	if ((flags & B_DISABLED) != 0)
 		return;
 
-	// The thumb's groove: a capsule the length of the bar, as wide as the thumb
-	// and its shadow, that fades towards its end. It is drawn in the parts on
-	// either side of the thumb.
+	// The track: one capsule, round at its ends, the length of the bar and
+	// a little wider than the thumb, drawn in the parts on either side of it.
+	// The thumb draws the piece under itself.
 	BRect whole(std::min(rect1.left, rect2.left), std::min(rect1.top, rect2.top),
 		std::max(rect1.right, rect2.right), std::max(rect1.bottom, rect2.bottom));
-	// its pixels and the thumb's shadow under it a block u pixels square
 	const float u = client_ui_unit();
-	BRect groove(_ThumbRect(whole, orientation));
-	if (orientation == B_VERTICAL) {
-		groove.right += u;
-		groove.InsetBy(0, 2 * u);
-	} else {
-		groove.bottom += u;
-		groove.InsetBy(2 * u, 0);
-	}
+	const BRect track(_TrackRect(whole, orientation));
 	const rgb_color background = _ScrollBarColor(orientation);
-
-	BGradientLinear gradient;
-	gradient.AddColor(_GrooveColor(background, 0.055f), 0);
-	gradient.AddColor(_GrooveColor(background, 0.025f), 255);
-	gradient.SetStart(groove.LeftTop());
-	gradient.SetEnd(orientation == B_VERTICAL ? groove.LeftBottom()
-		: groove.RightTop());
 
 	const BRect* parts[] = { &rect1, &rect2 };
 	for (int32 i = 0; i < 2; i++) {
@@ -860,8 +785,8 @@ TidyControlLook::DrawScrollBarBackground(BView* view, BRect& rect1,
 			continue;
 		view->PushState();
 		view->ClipToRect(*parts[i]);
-		fill_rounded(view, groove, 3, _GrooveColor(background, 0.07f), u);
-		view->FillRect(groove.InsetByCopy(u, u), gradient);
+		fill_rounded(view, track, _TrackRadius(track, orientation),
+			_GrooveColor(background, 0.07f), u);
 		view->PopState();
 	}
 }
@@ -905,35 +830,55 @@ TidyControlLook::DrawScrollBarThumb(BView* view, BRect& rect,
 		// each of its pixels a block u pixels square
 		const float u = client_ui_unit();
 
-		// the groove carries on behind it
-		BRect groove(_ThumbRect(rect, orientation));
-		if (orientation == B_VERTICAL)
-			groove.right += u;
-		else
-			groove.bottom += u;
-		view->SetHighColor(_GrooveColor(background, 0.07f));
-		view->FillRect(groove);
-		view->SetHighColor(_GrooveColor(background, 0.05f));
-		view->FillRect(orientation == B_VERTICAL
-			? groove.InsetByCopy(u, 0) : groove.InsetByCopy(0, u));
+		// The track under it, as one with the parts beside it: round only at
+		// an end of the track, where the thumb is when the bar is at its
+		// smallest or largest value. Elsewhere it runs on past the thumb,
+		// beyond the clipping.
+		BRect track(_TrackRect(rect, orientation));
+		const float radius = _TrackRadius(track, orientation);
+		bool atStart = false;
+		bool atEnd = false;
+		if (BScrollBar* bar = dynamic_cast<BScrollBar*>(view)) {
+			float min, max;
+			bar->GetRange(&min, &max);
+			atStart = bar->Value() <= min;
+			atEnd = bar->Value() >= max;
+		}
+		const float beyond = 2 * radius * u;
+		if (orientation == B_VERTICAL) {
+			if (!atStart)
+				track.top -= beyond;
+			if (!atEnd)
+				track.bottom += beyond;
+		} else {
+			if (!atStart)
+				track.left -= beyond;
+			if (!atEnd)
+				track.right += beyond;
+		}
+		fill_rounded(view, track, radius, _GrooveColor(background, 0.07f), u);
 
-		// a capsule, across the bar's middle, with a soft shadow on the groove
-		BRect pill(_ThumbRect(rect, orientation));
+		// a capsule in the track, a pixel in from it all round, with a
+		// darker line round a light inside
+		BRect pill(_TrackRect(rect, orientation));
 		if (orientation == B_VERTICAL)
-			pill.InsetBy(0, 3 * u);
+			pill.InsetBy(u, 0);
 		else
-			pill.InsetBy(3 * u, 0);
-		const float radius = std::min(3.0f, floorf((orientation == B_VERTICAL
-			? pill.Width() : pill.Height()) / (2 * u)));
-		fill_rounded(view, pill.OffsetByCopy(u, u), radius,
-			_GrooveColor(background, 0.07f), u);
-
+			pill.InsetBy(0, u);
+		if (orientation == B_VERTICAL) {
+			pill.top = rect.top + u;
+			pill.bottom = rect.bottom - u;
+		} else {
+			pill.left = rect.left + u;
+			pill.right = rect.right - u;
+		}
+		const float pillRadius = std::max(0.0f, radius - 1);
 		const bool dark = is_dark(background);
 		const rgb_color line = dark ? mix(base, kBlack, 0.65f)
 			: mix(base, kBlack, 0.34f);
-		fill_rounded(view, pill, radius, line, u);
-		fill_rounded(view, pill.InsetByCopy(u, u), std::max(0.0f, radius - 1),
-			base, u);
+		fill_rounded(view, pill, pillRadius, line, u);
+		fill_rounded(view, pill.InsetByCopy(u, u),
+			std::max(0.0f, pillRadius - 1), base, u);
 	}
 
 	view->PopState();
