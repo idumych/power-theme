@@ -28,6 +28,7 @@
 #include "Canvas.h"
 #include "IconTheme.h"
 #include "Shell.h"
+#include "UIScale.h"
 
 #include <Alert.h>
 #include <AppFileInfo.h>
@@ -110,6 +111,16 @@ static const float kLabelHeight = 24;
 static const float kBounce = 26;
 
 
+/*!	\a value, a length of the shell at 100%, at the user interface scale (the
+	same where there is none).
+*/
+static float
+scaled(float value)
+{
+	return roundf(value * client_ui_scale());
+}
+
+
 static rgb_color
 bar_top()
 {
@@ -146,11 +157,13 @@ bar_font(bool bold = false)
 static void
 draw_bar_glass(Canvas& canvas)
 {
+	// the shine and the edge a pixel high at 100%
+	const float u = client_ui_unit();
 	const float bottom = canvas.Height() - 1;
-	canvas.FillGradient(BRect(0, 0, canvas.Width() - 1, bottom - 1),
+	canvas.FillGradient(BRect(0, 0, canvas.Width() - 1, bottom - u),
 		bar_top(), bar_bottom());
-	canvas.FillRect(BRect(0, 0, canvas.Width() - 1, 0), kBarShine);
-	canvas.FillRect(BRect(0, bottom, canvas.Width() - 1, bottom),
+	canvas.FillRect(BRect(0, 0, canvas.Width() - 1, u - 1), kBarShine);
+	canvas.FillRect(BRect(0, bottom - u + 1, canvas.Width() - 1, bottom),
 		desktop_composited() ? kBarEdge : with_alpha(kBarEdge, 255));
 }
 
@@ -163,7 +176,7 @@ draw_bar_text(Canvas& canvas, const char* text, const BFont& font, float x,
 	font_height height;
 	font.GetHeight(&height);
 	const float baseline = floorf((canvas.Height() - 1 + height.ascent
-		- height.descent) / 2) + 1;
+		- height.descent) / 2) + client_ui_unit();
 	canvas.DrawString(text, font, BPoint(x, baseline), color);
 }
 
@@ -424,7 +437,7 @@ public:
 	float ContentWidth() const
 	{
 		if (fKind == LEAF)
-			return 14;
+			return scaled(14);
 		return ceilf(bar_font(fKind == APP_NAME).StringWidth(Label()));
 	}
 
@@ -432,7 +445,7 @@ protected:
 	virtual void GetContentSize(float* width, float* height)
 	{
 		BMenuItem::GetContentSize(width, height);
-		*width = fKind == LEAF ? 16 : ContentWidth();
+		*width = fKind == LEAF ? scaled(16) : ContentWidth();
 	}
 
 private:
@@ -467,7 +480,7 @@ public:
 		BMenuBar::Draw(update);
 
 		const BRect bounds = Bounds();
-		if (!fCanvas.SetSize(bounds.IntegerWidth() + 1, kBarHeight))
+		if (!fCanvas.SetSize(bounds.IntegerWidth() + 1, scaled(kBarHeight)))
 			return;
 		draw_bar_glass(fCanvas);
 		for (int32 i = 0; i < CountItems(); i++) {
@@ -478,14 +491,15 @@ public:
 			const bool selected = item->Selected();
 			if (selected) {
 				fCanvas.FillGradient(BRect(frame.left, 0, frame.right,
-					kBarHeight - 2), kSelectTop, kSelectBottom);
+					scaled(kBarHeight) - 1 - client_ui_unit()), kSelectTop,
+					kSelectBottom);
 			}
 			const rgb_color color = selected ? kSelectedText
 				: item->IsEnabled() ? kBarText : kBarDisabledText;
 			const float x = frame.left + floorf((frame.Width() + 1
 				- item->ContentWidth()) / 2);
 			if (item->Kind() == BarItem::LEAF)
-				_DrawLeaf(BPoint(x, 3), color);
+				_DrawLeaf(BPoint(x, scaled(3)), color);
 			else {
 				draw_bar_text(fCanvas, item->Label(),
 					bar_font(item->Kind() == BarItem::APP_NAME), x, color);
@@ -495,35 +509,44 @@ public:
 	}
 
 private:
-	//!	A leaf on a stem, leaning right, its top left corner at \a where.
+	/*!	A leaf on a stem, leaning right, its top left corner at \a where, 14
+		pixels tall at 100%.
+	*/
 	void _DrawLeaf(BPoint where, rgb_color color)
 	{
-		const float cx = where.x + 7;
-		const float top = where.y + 1;
-		const float height = 14;
+		const float s = client_ui_scale();
+		const float cx = where.x + 7 * s;
+		const float top = where.y + s;
+		const float height = 14 * s;
 		for (int32 row = 0; row < height * 4; row++) {
 			// four rows a pixel, for smooth edges
 			const float y = top + row / 4.0f;
 			const float t = row / (height * 4);
 			// widest a little below the middle, leaning right as it rises
-			const float half = 5.6f * sinf(t * M_PI) * (0.75f + 0.25f * t);
-			const float centre = cx + (1 - t) * 1.5f;
+			const float half = 5.6f * s * sinf(t * M_PI)
+				* (0.75f + 0.25f * t);
+			const float centre = cx + (1 - t) * 1.5f * s;
 			for (int32 x = (int32)floorf(centre - half);
 					x <= (int32)ceilf(centre + half); x++) {
 				float cover = std::min(1.0f, std::min(x + 1 - (centre - half),
 					centre + half - x));
 				// a vein down the middle, left clear
-				if (fabsf(x + 0.5f - centre) < 0.5f && t > 0.2f && t < 0.85f)
+				if (fabsf(x + 0.5f - centre) < 0.5f * s && t > 0.2f
+					&& t < 0.85f)
 					cover *= 0.25f;
 				if (cover > 0)
 					fCanvas.Blend(x, (int32)y, color,
 						(uint8)(cover * 255 / 4));
 			}
 		}
-		// the stem
-		for (int32 i = 0; i < 3; i++)
-			fCanvas.Blend((int32)cx - 1 - i / 2, (int32)(top + height) + i,
-				color);
+		// the stem, three pixels down and leaning left at 100%
+		const int32 u = (int32)client_ui_unit();
+		for (int32 i = 0; i < 3 * u; i++) {
+			for (int32 j = 0; j < u; j++) {
+				fCanvas.Blend((int32)cx - u - i / u / 2 * u + j,
+					(int32)(top + height) + i, color);
+			}
+		}
 	}
 
 	Canvas				fCanvas;
@@ -562,23 +585,24 @@ public:
 	//!	How wide it wants to be.
 	float PreferredWidth()
 	{
-		return _TrayWidth() + _ClockWidth() + 12;
+		return _TrayWidth() + _ClockWidth() + scaled(12);
 	}
 
 	void Arrange()
 	{
 		const BRect bounds = Bounds();
-		float x = 6;
+		const float gap = scaled(6);
+		float x = gap;
 		for (int32 i = 0; i < fTray->CountChildren(); i++) {
 			BView* child = fTray->ChildAt(i);
 			const float height = child->Bounds().Height() + 1;
-			child->MoveTo(x - 6, 0);
-			x += child->Bounds().Width() + 1 + 6;
-			fTray->ResizeTo(std::max(0.0f, x - 12),
+			child->MoveTo(x - gap, 0);
+			x += child->Bounds().Width() + 1 + gap;
+			fTray->ResizeTo(std::max(0.0f, x - 2 * gap),
 				std::max(fTray->Bounds().Height(), height - 1));
 		}
-		fTray->MoveTo(6, floorf((bounds.Height() - fTray->Bounds().Height())
-			/ 2));
+		fTray->MoveTo(gap, floorf((bounds.Height()
+			- fTray->Bounds().Height()) / 2));
 	}
 
 	virtual void Draw(BRect update)
@@ -606,7 +630,7 @@ private:
 	bool _Render()
 	{
 		const BRect bounds = Bounds();
-		if (!fCanvas.SetSize(bounds.IntegerWidth() + 1, kBarHeight))
+		if (!fCanvas.SetSize(bounds.IntegerWidth() + 1, scaled(kBarHeight)))
 			return false;
 		draw_bar_glass(fCanvas);
 		char text[64];
@@ -616,7 +640,8 @@ private:
 		clock.ReplaceAll("  ", " ");
 		const BFont font = bar_font();
 		draw_bar_text(fCanvas, clock.String(), font,
-			bounds.Width() - ceilf(font.StringWidth(clock.String())) - 10,
+			bounds.Width() - ceilf(font.StringWidth(clock.String()))
+				- scaled(10),
 			kBarText);
 		return true;
 	}
@@ -625,13 +650,13 @@ private:
 	{
 		float width = 0;
 		for (int32 i = 0; i < fTray->CountChildren(); i++)
-			width += fTray->ChildAt(i)->Bounds().Width() + 1 + 6;
+			width += fTray->ChildAt(i)->Bounds().Width() + 1 + scaled(6);
 		return width;
 	}
 
 	float _ClockWidth()
 	{
-		return ceilf(bar_font().StringWidth("Wed 12:00 PM")) + 14;
+		return ceilf(bar_font().StringWidth("Wed 12:00 PM")) + scaled(14);
 	}
 
 	BView*				fTray;
@@ -643,7 +668,7 @@ class MenuBarWindow : public BWindow {
 public:
 	MenuBarWindow()
 		:
-		BWindow(BRect(0, 0, 100, kBarHeight - 1), "Menu bar",
+		BWindow(BRect(0, 0, 100, scaled(kBarHeight) - 1), "Menu bar",
 			B_NO_BORDER_WINDOW_LOOK, B_FLOATING_ALL_WINDOW_FEEL,
 			kWindowFlags | (desktop_composited() ? kTransparentWindow : 0),
 			B_ALL_WORKSPACES),
@@ -766,6 +791,13 @@ public:
 			case B_SCREEN_CHANGED:
 				_Place();
 				break;
+			case B_FONTS_UPDATED:
+				// the user interface scale may have changed with them
+				_Place();
+				fBar->Invalidate();
+				fStatus->Invalidate();
+				BWindow::MessageReceived(message);
+				break;
 			default:
 				BWindow::MessageReceived(message);
 		}
@@ -776,7 +808,7 @@ private:
 	{
 		const BRect screen = BScreen(this).Frame();
 		MoveTo(screen.left, screen.top);
-		ResizeTo(screen.Width(), kBarHeight - 1);
+		ResizeTo(screen.Width(), scaled(kBarHeight) - 1);
 		_Arrange();
 	}
 
@@ -796,8 +828,9 @@ private:
 	void _KeepWindowsClear()
 	{
 		const BRect screen = BScreen(this).Frame();
-		const BRect room(screen.left, screen.top + kBarHeight, screen.right,
-			screen.bottom - (kDockIcon + kDockIcon * 0.3f + 3));
+		const BRect room(screen.left, screen.top + scaled(kBarHeight), screen.right,
+			screen.bottom - (scaled(kDockIcon) + scaled(kDockIcon) * 0.3f
+				+ scaled(3)));
 		app_info appInfo;
 		BList teams;
 		be_roster->GetAppList(&teams);
@@ -1236,8 +1269,9 @@ public:
 	static float WindowHeight()
 	{
 		return desktop_composited()
-			? kDockMagnified + kLabelHeight + 8 + _ShelfDepth() + 4
-			: kDockIcon + _ShelfDepth() + 8;
+			? scaled(kDockMagnified) + scaled(kLabelHeight) + scaled(8)
+				+ _ShelfDepth() + scaled(4)
+			: scaled(kDockIcon) + _ShelfDepth() + scaled(8);
 	}
 
 	virtual void AttachedToWindow()
@@ -1288,17 +1322,19 @@ private:
 			fCanvas.FillRect(fCanvas.Bitmap()->Bounds(),
 				BScreen(Window()).DesktopColor());
 		}
-		const float front = bounds.bottom - 3;
+		// its lines a pixel wide at 100%
+		const float u = client_ui_unit();
+		const float front = bounds.bottom - scaled(3);
 		const float back = front - _ShelfDepth();
-		const float left = _Left() - kDockGap * 2;
-		const float right = _Right() + kDockGap * 2;
+		const float left = _Left() - scaled(kDockGap) * 2;
+		const float right = _Right() + scaled(kDockGap) * 2;
 		const float slant = _ShelfDepth() * 0.9f;
 
 		// while the pointer is over the dock, all of it can be pointed at,
 		// so that it doesn't shrink as the pointer crosses a clear pixel
 		if (desktop_composited()) {
-			const float top = fHovered ? back - kDockMagnified - kBounce
-				: back - kDockIcon * 0.6f;
+			const float top = fHovered ? back - scaled(kDockMagnified) - scaled(kBounce)
+				: back - scaled(kDockIcon) * 0.6f;
 			fCanvas.FillRect(BRect(left, top, right, bounds.bottom),
 				make_rgba(0, 0, 0, 1));
 		}
@@ -1307,13 +1343,13 @@ private:
 		fCanvas.FillTrapezoid(back, front, left + slant, right - slant, left,
 			right, make_rgba(0xe8, 0xec, 0xf2, 0x70),
 			make_rgba(0xf4, 0xf6, 0xfa, 0xa8));
-		fCanvas.FillTrapezoid(back, back + 1, left + slant, right - slant,
-			left + slant - 1, right - slant + 1,
+		fCanvas.FillTrapezoid(back, back + u, left + slant, right - slant,
+			left + slant - u, right - slant + u,
 			make_rgba(0xff, 0xff, 0xff, 0x90), make_rgba(0xff, 0xff, 0xff,
 				0x90));
-		fCanvas.FillRect(BRect(left, front, right, front),
+		fCanvas.FillRect(BRect(left, front, right, front + u - 1),
 			make_rgba(0xff, 0xff, 0xff, 0xe0));
-		fCanvas.FillGradient(BRect(left, front + 1, right, bounds.bottom),
+		fCanvas.FillGradient(BRect(left, front + u, right, bounds.bottom),
 			make_rgba(0x9a, 0xa0, 0xaa, 0xd0), make_rgba(0x50, 0x54, 0x5c,
 				0xd0));
 
@@ -1330,7 +1366,7 @@ private:
 			const float left = item.x - item.size / 2;
 			const float top = base - item.size - lift;
 			// the icon made for its size at rest, else the big one scaled
-			const BBitmap* icon = item.size <= kDockIcon || item.big == NULL
+			const BBitmap* icon = item.size <= scaled(kDockIcon) || item.big == NULL
 				? item.icon : item.big;
 			// the reflection, on the floor below
 			fCanvas.DrawSmooth(icon, left, base + lift, item.size, 0x50, true,
@@ -1339,10 +1375,11 @@ private:
 				(int32)i == fPressed ? 0xa0 : 255);
 			if (item.team >= 0) {
 				// a light under it on the floor
-				const BPoint light(item.x, front - 4);
-				fCanvas.FillCircle(light, 6, make_rgba(0x9c, 0xd4, 0xff, 0xc0),
+				const BPoint light(item.x, front - scaled(4));
+				fCanvas.FillCircle(light, scaled(6),
+					make_rgba(0x9c, 0xd4, 0xff, 0xc0),
 					make_rgba(0x40, 0x9c, 0xff, 0x00));
-				fCanvas.FillCircle(light, 2, make_rgba(0xff, 0xff, 0xff),
+				fCanvas.FillCircle(light, scaled(2), make_rgba(0xff, 0xff, 0xff),
 					make_rgba(0xe0, 0xf2, 0xff));
 			}
 		}
@@ -1353,20 +1390,24 @@ private:
 			&& fItems[hovered].kind != DOCK_SEPARATOR) {
 			const DockItem& item = fItems[hovered];
 			BFont font(be_bold_font);
-			font.SetSize(std::max(12.0f, be_plain_font->Size()));
+			font.SetSize(std::max(scaled(12), be_plain_font->Size()));
 			const float width = ceilf(font.StringWidth(item.label.String()));
-			const float top = base - item.size - kLabelHeight - 4
-				- _Bounce(item, now);
-			BRect pill(item.x - width / 2 - 10, top, item.x + width / 2 + 10,
-				top + kLabelHeight - 4);
-			pill.OffsetBy(std::max(0.0f, bounds.left + 2 - pill.left), 0);
-			pill.OffsetBy(std::min(0.0f, bounds.right - 2 - pill.right), 0);
+			const float margin = scaled(10);
+			const float top = base - item.size - scaled(kLabelHeight)
+				- scaled(4) - _Bounce(item, now);
+			BRect pill(item.x - width / 2 - margin, top,
+				item.x + width / 2 + margin,
+				top + scaled(kLabelHeight) - scaled(4));
+			pill.OffsetBy(std::max(0.0f, bounds.left + scaled(2) - pill.left),
+				0);
+			pill.OffsetBy(std::min(0.0f, bounds.right - scaled(2) - pill.right),
+				0);
 			fCanvas.FillRoundRect(pill, pill.Height() / 2,
 				make_rgba(0x10, 0x10, 0x10, 0xb8));
 			font_height height;
 			font.GetHeight(&height);
 			fCanvas.DrawString(item.label.String(), font,
-				BPoint(pill.left + 10, floorf((pill.top + pill.bottom + 1
+				BPoint(pill.left + margin, floorf((pill.top + pill.bottom + 1
 					+ height.ascent - height.descent) / 2)),
 				make_rgba(255, 255, 255));
 		}
@@ -1386,8 +1427,8 @@ public:
 			return;
 		}
 		// it starts to grow only from where its icons rest
-		if (!fHovered && where.y < Bounds().bottom - 3 - _ShelfDepth()
-				- kDockIcon * 0.6f)
+		if (!fHovered && where.y < Bounds().bottom - scaled(3) - _ShelfDepth()
+				- scaled(kDockIcon) * 0.6f)
 			return;
 		fHovered = true;
 		fMouseX = where.x;
@@ -1477,6 +1518,14 @@ public:
 	}
 
 	//!	Follows the applications running.
+	//!	After a change of the user interface scale: icons made for the new size.
+	void ScaleChanged()
+	{
+		_ReloadIcons();
+		_Layout();
+		Invalidate();
+	}
+
 	void Update()
 	{
 		// asking the roster takes a while: not while it moves
@@ -1580,7 +1629,7 @@ public:
 private:
 	static float _ShelfDepth()
 	{
-		return roundf(kDockIcon * 0.3f);
+		return roundf(scaled(kDockIcon) * 0.3f);
 	}
 
 	DockItem _MakeItem(dock_kind kind, const entry_ref& ref, bool kept)
@@ -1593,8 +1642,8 @@ private:
 		item.icon = NULL;
 		item.big = NULL;
 		item.bounceStart = 0;
-		item.size = kDockIcon;
-		item.target = kDockIcon;
+		item.size = scaled(kDockIcon);
+		item.target = scaled(kDockIcon);
 		item.x = 0;
 		if (kind == DOCK_SEPARATOR)
 			return item;
@@ -1748,18 +1797,18 @@ private:
 			return;
 		if (fIconTheme != NULL) {
 			const BStringList names = _IconNames(item);
-			item.icon = fIconTheme->BitmapAt(names, kDockIcon);
+			item.icon = fIconTheme->BitmapAt(names, scaled(kDockIcon));
 			if (item.icon != NULL)
-				item.big = fIconTheme->BitmapAt(names, kDockMagnified);
+				item.big = fIconTheme->BitmapAt(names, scaled(kDockMagnified));
 		}
 		if (item.icon == NULL) {
-			item.icon = icon_for(item.ref, kDockIcon);
-			item.big = icon_for(item.ref, kDockMagnified);
+			item.icon = icon_for(item.ref, scaled(kDockIcon));
+			item.big = icon_for(item.ref, scaled(kDockMagnified));
 		}
 		// exactly at rest's size and the biggest, so that what's drawn
 		// between is never scaled down to less than half
-		item.icon = _Exactly(item.icon, kDockIcon);
-		item.big = _Exactly(item.big, kDockMagnified);
+		item.icon = _Exactly(item.icon, scaled(kDockIcon));
+		item.big = _Exactly(item.big, scaled(kDockMagnified));
 	}
 
 	static BBitmap* _Exactly(BBitmap* icon, float size)
@@ -1789,7 +1838,7 @@ private:
 
 	static float _Width(const DockItem& item)
 	{
-		return item.kind == DOCK_SEPARATOR ? kDockGap * 3 : item.size + kDockGap;
+		return item.kind == DOCK_SEPARATOR ? scaled(kDockGap) * 3 : item.size + scaled(kDockGap);
 	}
 
 	/*!	The size each icon is heading for: those near the pointer grow. The
@@ -1803,13 +1852,13 @@ private:
 		fPointer = -1;
 		float rest = 0;
 		for (const DockItem& item : fItems)
-			rest += item.kind == DOCK_SEPARATOR ? kDockGap * 3
-				: kDockIcon + kDockGap;
+			rest += item.kind == DOCK_SEPARATOR ? scaled(kDockGap) * 3
+				: scaled(kDockIcon) + scaled(kDockGap);
 		if (magnify) {
 			float x = floorf((bounds.Width() + 1 - rest) / 2);
 			for (size_t i = 0; i < fItems.size(); i++) {
 				const float width = fItems[i].kind == DOCK_SEPARATOR
-					? kDockGap * 3 : kDockIcon + kDockGap;
+					? scaled(kDockGap) * 3 : scaled(kDockIcon) + scaled(kDockGap);
 				if (fMouseX >= x && fMouseX < x + width)
 					fPointer = i + (fMouseX - x) / width;
 				x += width;
@@ -1817,14 +1866,14 @@ private:
 		}
 		for (size_t i = 0; i < fItems.size(); i++) {
 			DockItem& item = fItems[i];
-			item.target = kDockIcon;
+			item.target = scaled(kDockIcon);
 			if (fPointer < 0 || item.kind == DOCK_SEPARATOR)
 				continue;
 			const float distance = fabsf(i + 0.5f - fPointer);
 			const float reach = 2.5f;
 			if (distance < reach) {
 				const float c = cosf(distance / reach * M_PI / 2);
-				item.target = kDockIcon + (kDockMagnified - kDockIcon) * c * c;
+				item.target = scaled(kDockIcon) + (scaled(kDockMagnified) - scaled(kDockIcon)) * c * c;
 			}
 		}
 	}
@@ -1847,8 +1896,8 @@ private:
 			before += (fPointer - index) * _Width(fItems[index]);
 			left = fMouseX - before;
 		}
-		left = std::max(kDockGap * 3, std::min(left,
-			bounds.Width() - kDockGap * 3 - total));
+		left = std::max(scaled(kDockGap) * 3, std::min(left,
+			bounds.Width() - scaled(kDockGap) * 3 - total));
 		float x = left;
 		for (DockItem& item : fItems) {
 			item.x = x + _Width(item) / 2;
@@ -1895,21 +1944,26 @@ private:
 		const float t = (now - item.bounceStart) / 1000000.0f;
 		if (t > 1.6f)
 			return 0;
-		return kBounce * fabsf(sinf(t * M_PI / 0.8f));
+		return scaled(kBounce) * fabsf(sinf(t * M_PI / 0.8f));
 	}
 
 	void _DrawSeparator(float x, float back, float front)
 	{
-		// dashes from the back of the shelf to the front, leaning out
+		// dashes from the back of the shelf to the front, leaning out; a
+		// light and a dark pixel across, two of every three rows, at 100%
+		const int32 u = (int32)client_ui_unit();
 		const float slant = (x - (_Left() + _Right()) / 2) * 0.04f;
 		for (float y = back + 1; y < front; y += 1) {
-			if ((int32)(y - back) % 3 == 2)
+			if ((int32)(y - back - 1) / u % 3 == 1)
 				continue;
 			const float t = (y - back) / (front - back);
-			fCanvas.Blend((int32)roundf(x + slant * t), (int32)y,
-				make_rgba(0xff, 0xff, 0xff, 0xc0));
-			fCanvas.Blend((int32)roundf(x + slant * t) + 1, (int32)y,
-				make_rgba(0x40, 0x40, 0x40, 0x60));
+			const int32 left = (int32)roundf(x + slant * t);
+			for (int32 i = 0; i < u; i++) {
+				fCanvas.Blend(left + i, (int32)y,
+					make_rgba(0xff, 0xff, 0xff, 0xc0));
+				fCanvas.Blend(left + u + i, (int32)y,
+					make_rgba(0x40, 0x40, 0x40, 0x60));
+			}
 		}
 	}
 
@@ -2168,6 +2222,12 @@ public:
 				break;
 			case B_SCREEN_CHANGED:
 				_Place();
+				break;
+			case B_FONTS_UPDATED:
+				// the user interface scale may have changed with them
+				_Place();
+				fView->ScaleChanged();
+				BWindow::MessageReceived(message);
 				break;
 			default:
 				BWindow::MessageReceived(message);
