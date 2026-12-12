@@ -1,6 +1,6 @@
 # Power Theme
 
-![power-theme: One click, a whole new look. Screenshots of the Power Theme window, the AmigaOS 3 theme, and Haiku's look turned into Leopard](docs/hero.png)
+![power-theme: One click, a whole new look. Screenshots of the Power Theme window, the QNX theme at 200% scale, and Haiku's look turned into Leopard](docs/hero.png)
 
 ![Power Theme on Haiku](docs/screenshots/power-theme.png)
 
@@ -10,7 +10,17 @@ back: window borders, controls, colours, fonts, wallpaper, the Deskbar's
 place and freedesktop icon themes. It reads the themes made for Theme
 Manager (and BeOS and ZETA before it) too. And it has a desktop shell of its
 own to use in place of the Deskbar, laid out as [QNX's Photon](#the-photon-shell)
-or as [Mac OS X Leopard](#the-leopard-shell).
+or as [Mac OS X Leopard](#the-leopard-shell). On Renku OS it follows the
+[user interface scale](#hidpi), from 100% to 300%.
+
+> **[Download Power Theme 1.4](https://github.com/idumych/power-theme/releases/tag/v1.4)**
+> for Renku OS, x86_64 and arm64:
+> `pkgman install ./powertheme-1.4-1-x86_64.hpkg` or
+> `pkgman install ./powertheme-1.4-1-arm64.hpkg`.
+> 1.4 is for Renku OS only. On Haiku R1/beta6, use
+> [1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3); on
+> VitruvianOS, the [1.3.4 .deb](https://github.com/idumych/power-theme/releases/tag/v1.3.4).
+> See [Status](#status) for what was tested where.
 
 It comes with its own looks:
 
@@ -51,6 +61,41 @@ Reactionary, Reactionary Plus or the themes they build on, or the
 ClassicOS project. It is a new implementation drawn to match the KDE
 theme. Colours and the title bar button glyphs come from the theme's
 files; the code shares nothing with them.
+
+## HiDPI
+
+![QNX at 100% enlarged twice, next to QNX at 200%](docs/screenshots/hidpi-qnx-100-200.png)
+
+*QNX at 100%, enlarged twice (left), and the same window at 200% (right).*
+
+On a Renku OS build with the user interface scale (the scale slider in
+Appearance; still in review as
+[RenkuOS/Source#1228](https://github.com/RenkuOS/Source/pull/1228)), Power Theme
+follows the scale, from 100% to 300%:
+
+- **Live:** move the slider and window borders, controls, fonts and the Leopard
+  shell's menu bar and dock change with it. A window that followed the change
+  looks the same as one opened afterwards.
+- **Every theme looks like its 100% picture, enlarged.** Title bars, frames,
+  buttons, check boxes, scroll bars, tabs and menus grow together, and lines
+  stay whole pixels.
+- **Pixel-art themes** (QNX, Amiga, AmigaOS 3, Gonx, Expose Air Dark) draw each
+  pixel of their art as a whole block, so they look as they did, only bigger.
+- **Fonts:** a theme's font sizes are its 100% sizes. Applying a theme, or
+  `powertheme --revert`, keeps the scale instead of undoing it.
+- **Tidy's scroll bars** are refined at every scale: solid arrows, a thumb
+  rounded at both ends and one even track.
+
+![Tidy at 200%](docs/screenshots/hidpi-tidy-200.png)
+
+*Tidy at 200%, with its refined scroll bars.*
+
+Every theme was tested at 100, 125, 150, 175 and 200%, both after a live change
+and in windows opened fresh, and back to 100%. Scales above 200% follow the
+same code but weren't photographed. At 100% nothing changes: themes draw as
+before, apart from a few fixes listed in the release notes. Without the scale (on
+Haiku, VitruvianOS and current Renku OS nightlies) everything stays at 100% as
+before.
 
 ## The Photon shell
 
@@ -166,6 +211,7 @@ this work, with what's finished, tested and still open.
 | Menus join a submenu's selection to the item it opened from, as BeOS Dano's ZSnake did, as in the Expose and Platinum pictures | They don't | [#279](https://github.com/RenkuOS/Source/pull/279) (merged), with [#280](https://github.com/RenkuOS/Source/pull/280) to turn it on in Appearance and [#281](https://github.com/RenkuOS/Source/pull/281) for the Deskbar's menu button |
 | Desktop labels stay readable on a plain pale desktop | They stay white, so Renku Light sets a darker system desktop colour to get black ones | [#296](https://github.com/RenkuOS/Source/pull/296) |
 | A slid BeOS-style tab keeps its place when the window borders change | It goes back to the start | [#297](https://github.com/RenkuOS/Source/pull/297) |
+| Themes follow the user interface scale ([HiDPI](#hidpi)) | Everything stays at 100% | [#1228](https://github.com/RenkuOS/Source/pull/1228) |
 
 ## Screenshots
 
@@ -198,20 +244,59 @@ theme.
 | **System 7**: Mac OS 7.5's striped title bar with a close box and a zoom box, black frames with a drop shadow, white rounded buttons, a lavender scroll thumb and the dotted grey desktop | **Amiga**: Workbench 1.3 after HOTDOG: white title bars with blue stripes and gadgets, blue windows, orange and blue buttons, the Topaz pixel font and Workbench's drawers |
 | ![The Power Theme window](docs/screenshots/themes-window.png) | |
 | **Power Theme** under Renku: the theme list with a preview, the icon theme, and the parts to apply | |
+| ![QNX at 100% enlarged and at 200%](docs/screenshots/hidpi-qnx-100-200.png) | ![Tidy at 200%](docs/screenshots/hidpi-tidy-200.png) |
+| **HiDPI**: QNX at 100% enlarged twice, and at 200%, on a Renku OS build with the user interface scale | **Tidy at 200%**: the refined scroll bars, on the same build |
 
 ![Build add-ons](docs/screenshots/build-add-ons.png)
 
 **Build add-ons…** compiles the window borders and controls for the running
 system, here with the bundled headers, which match this Renku build.
 
+## Status
+
+| Part | State in 1.4 |
+|---|---|
+| HiDPI | Tested in Renku OS VMs (QEMU/KVM, 2560 × 1600) running a build with the user interface scale: every theme at 100, 125, 150, 175 and 200%, live and opened fresh, compared with its 100% picture enlarged, and back to 100%; BeOS-style tabs on and off; themes applied in a loop with the Leopard shell on while the scale changed every 50 ms for 5 minutes, without a crash |
+| Themes at 100% | Compared with a build from just before the HiDPI work, theme by theme: the same window pixels, apart from the fixes listed in the release notes and Tidy's refined scroll bars |
+| Renku OS x86_64 package | The 1.4 package, tested on Renku OS x86_64 in QEMU/KVM before release |
+| Renku OS arm64 package | The 1.4 package, tested on Renku OS's arm64 nightly in emulated arm64 (QEMU), not on real hardware |
+| Haiku R1/beta6 | 1.4 not tested there; 1.3.3 is the release for Haiku |
+| VitruvianOS | 1.4 not built for it; 1.3.4 is the release there, without HiDPI |
+
+Known limits of HiDPI in 1.4:
+
+- Reactionary's title bar button symbols stay at their 100% size at 150%:
+  twice the size doesn't fit inside the button.
+- System 7 and Gershwix: a one-pixel column by the resize corner, never drawn
+  even at 100%, keeps old pixels after the scale goes up and back down.
+- The Leopard shell's tray keeps each replicant's own icon size.
+- Not tested with HiDPI: compositor rounded corners, the small (floating)
+  Expose and Tidy title bars, and Expose Air Dark's glass and hover buttons.
+
+## Platforms
+
+| Platform | State |
+|---|---|
+| Renku OS x86_64 | 1.4: `powertheme-1.4-1-x86_64.hpkg`. HiDPI on builds with the user interface scale ([#1228](https://github.com/RenkuOS/Source/pull/1228)); on other builds, everything as before at 100% |
+| Renku OS arm64 | 1.4: `powertheme-1.4-1-arm64.hpkg`, the same; tested on emulated arm64 only |
+| Haiku R1/beta6 (x86_64) | [1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3); 1.4 is Renku OS only, at the user's request |
+| VitruvianOS (amd64) | [1.3.4](https://github.com/idumych/power-theme/releases/tag/v1.3.4) `.deb`, the previous release, without HiDPI ([below](#on-vitruvianos)) |
+| Linux, with Hokku | From source, or the Arch package's PKGBUILD ([below](#on-linux-with-hokku)); not part of this release |
+
 ## Install
 
-Power Theme comes as a package for Haiku R1/beta6 and later, and Renku OS
-(x86_64), on the [releases page](https://github.com/idumych/power-theme/releases):
+Power Theme 1.4 comes as a package for Renku OS, x86_64 and arm64, on the
+[releases page](https://github.com/idumych/power-theme/releases/tag/v1.4):
 
 ```sh
-pkgman install ./powertheme-1.3-1-x86_64.hpkg
+pkgman install ./powertheme-1.4-1-x86_64.hpkg   # x86_64
+pkgman install ./powertheme-1.4-1-arm64.hpkg    # arm64
 ```
+
+On Haiku R1/beta6, install
+[1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3)
+(`pkgman install ./powertheme-1.3.3-1-x86_64.hpkg`): 1.4 wasn't built or tested
+for Haiku.
 
 Then open **Power Theme** (Deskbar → Applications). How its window borders
 and controls get onto your system depends on the system:
@@ -276,7 +361,9 @@ regardless. To get back to the desktop:
 [VitruvianOS](https://github.com/VitruvianOS/Vitruvian) (V\OS) is a BeOS-like
 OS based on Linux. It runs Haiku's app_server, so Power Theme works there as on
 Haiku. The `.deb` on the [releases page](https://github.com/idumych/power-theme/releases)
-is for V\OS 0.6.3 and later 0.6 builds (amd64):
+is still 1.3.4, the previous release: there is no 1.4 `.deb`, so V\OS has no
+HiDPI support from Power Theme. It is for V\OS 0.6.3 and later 0.6 builds
+(amd64), from the [1.3.4 release](https://github.com/idumych/power-theme/releases/tag/v1.3.4):
 
 ```sh
 sudo apt install ./powertheme_1.3.4-1_amd64.deb
@@ -306,7 +393,7 @@ makes.
 
 ### On Linux, with Hokku
 
-[Hokku](https://github.com/idumych/hokku), the Haiku API on Linux, runs the
+[Hokku](https://github.com/idumych/hokku), the BeAPI on Linux, runs the
 same window decorators and control looks, built from the same sources, in
 its applications: it draws their window frames itself on Wayland, rounding
 their corners and casting a shadow, or a glow on a dark desktop. Power
