@@ -21,6 +21,7 @@
 #include <Autolock.h>
 #include <Locker.h>
 #include <Menu.h>
+#include <MenuField.h>
 #include <Rect.h>
 #include <TabView.h>
 #include <View.h>
@@ -354,8 +355,11 @@ AmigaOS3ControlLook::DrawMenuFieldBackground(BView* view, BRect& rect,
 	view->ClipToRect(rect);
 
 	// redraws the button inside the field's menu bar, which Haiku clears first
+	// and places 2 pixels inside it (Renku scales that, to whole pixels)
+	const float margin = dynamic_cast<BMenuField*>(view->Parent()) != NULL
+		? view->Frame().top : 2;
 	draw_art(view, button_art(flags & ~(B_ACTIVATED | B_CLICKED)),
-		rect.InsetByCopy(-2, -2), 4);
+		rect.InsetByCopy(-margin, -margin), 4);
 
 	if (popupIndicator) {
 		const float u = unit();
