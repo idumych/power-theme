@@ -20,6 +20,8 @@ or as [Mac OS X Leopard](#the-leopard-shell). On Renku OS it follows the
 > [1.3.3](https://github.com/idumych/power-theme/releases/tag/v1.3.3); on
 > VitruvianOS, the [1.3.4 .deb](https://github.com/idumych/power-theme/releases/tag/v1.3.4).
 > See [Status](#status) for what was tested where.
+>
+> On Renku OS, Power Theme is also in [Spritz Depot](https://spritzdepot.desktoponfire.com/app/io.github.idumych.powertheme), which installs it and follows new releases.
 
 It comes with its own looks:
 
